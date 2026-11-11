@@ -1386,20 +1386,6 @@ function RequestDetailsContent() {
                                             {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
                                           </span>
 
-                                          {/* Edit Department Button */}
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleOpenFixDepartment(group.departmentId);
-                                            }}
-                                            className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-0.5 text-[9px] font-semibold"
-                                            title="Edit Department Name & MVM"
-                                          >
-                                            <Edit2 className="h-3 w-3" />
-                                            <span>Edit</span>
-                                          </button>
-
                                           {/* Department MVM Warning / Fix Button */}
                                           {isDeptMvmMissing && (
                                             <button
@@ -1536,20 +1522,6 @@ function RequestDetailsContent() {
                                           <span className="inline-block bg-white text-[#029688] text-[9.5px] font-bold px-2.5 py-0.5 rounded-full">
                                             {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
                                           </span>
-
-                                          {/* Edit Department Button */}
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleOpenFixDepartment(group.departmentId);
-                                            }}
-                                            className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-0.5 text-[9px] font-semibold"
-                                            title="Edit Department Name & MVM"
-                                          >
-                                            <Edit2 className="h-3 w-3" />
-                                            <span>Edit</span>
-                                          </button>
 
                                           {/* Department MVM Warning / Fix Button */}
                                           {isDeptMvmMissing && (
@@ -2063,66 +2035,30 @@ function RequestDetailsContent() {
             )}
 
             <form onSubmit={handleSaveDeptModal} className="flex flex-col gap-3.5">
-              {/* Department Name English */}
+              {/* Department */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Department Name (English)
+                  Department
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. General Medicine"
-                  value={deptFormEngName}
+                  placeholder="e.g. ജനറൽ ഒ.പി"
+                  value={deptFormMalUni || deptFormEngName}
                   onChange={(e) => {
                     const val = e.target.value;
+                    setDeptFormMalUni(val);
                     setDeptFormEngName(val);
-                    if (!deptFormMalMVM || deptFormMalMVM === unicodeToMVM(deptFormMalUni || deptFormEngName)) {
-                      const auto = unicodeToMVM(deptFormMalUni || val);
-                      if (auto) setDeptFormMalMVM(auto);
-                    }
                   }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white h-10"
                   required
                 />
               </div>
 
-              {/* Department Name Malayalam Unicode */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Department Name (Malayalam Unicode)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. ജനറൽ മെഡിസിൻ"
-                  value={deptFormMalUni}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setDeptFormMalUni(val);
-                    if (!deptFormMalMVM || deptFormMalMVM === unicodeToMVM(deptFormMalUni || deptFormEngName)) {
-                      const auto = unicodeToMVM(val || deptFormEngName);
-                      if (auto) setDeptFormMalMVM(auto);
-                    }
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white h-10"
-                />
-              </div>
-
               {/* Department MVM Code */}
               <div className="flex flex-col gap-1.5">
-                <div className="flex justify-between items-center">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Department MVM Code (Poster Font)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const auto = unicodeToMVM(deptFormMalUni || deptFormEngName);
-                      if (auto) setDeptFormMalMVM(auto);
-                    }}
-                    className="text-[10px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
-                  >
-                    Auto-fill
-                  </button>
-                </div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Department MVM Code
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. P\\dÄ saUnkn³"

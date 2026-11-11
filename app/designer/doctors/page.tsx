@@ -1026,45 +1026,21 @@ export default function DoctorsPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Department Name English */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Department */}
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="deptNameEng" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Department (English)
+                    <label htmlFor="deptName" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Department
                     </label>
                     <input
-                      id="deptNameEng"
+                      id="deptName"
                       type="text"
-                      placeholder="e.g. General Medicine"
-                      value={deptNameEnglish}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDeptNameEnglish(val);
-                        if (!deptNameMalayalamUnicode) {
-                          setDeptNameMalayalamUnicode(val);
-                        }
-                      }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
-                      required
-                    />
-                  </div>
-
-                  {/* Department Name Malayalam Unicode */}
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="deptNameMalUni" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Malayalam (Unicode)
-                    </label>
-                    <input
-                      id="deptNameMalUni"
-                      type="text"
-                      placeholder="e.g. ജനറൽ മെഡിസിൻ"
-                      value={deptNameMalayalamUnicode}
+                      placeholder="e.g. ജനറൽ ഒ.പി"
+                      value={deptNameMalayalamUnicode || deptNameEnglish}
                       onChange={(e) => {
                         const val = e.target.value;
                         setDeptNameMalayalamUnicode(val);
-                        if (!deptNameMalayalamMVM || deptNameMalayalamMVM === unicodeToMVM(deptNameMalayalamUnicode)) {
-                          setDeptNameMalayalamMVM(unicodeToMVM(val));
-                        }
+                        setDeptNameEnglish(val);
                       }}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
                       required
@@ -1073,22 +1049,9 @@ export default function DoctorsPage() {
 
                   {/* Malayalam MVM Value */}
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex justify-between items-center">
-                      <label htmlFor="deptNameMalMvm" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                        Department MVM Code
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const auto = unicodeToMVM(deptNameMalayalamUnicode || deptNameEnglish);
-                          if (auto) setDeptNameMalayalamMVM(auto);
-                        }}
-                        className="text-[9px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
-                        title="Auto-convert Unicode to MVM"
-                      >
-                        Auto-fill
-                      </button>
-                    </div>
+                    <label htmlFor="deptNameMalMvm" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Department MVM Code
+                    </label>
                     <input
                       id="deptNameMalMvm"
                       type="text"
@@ -1297,38 +1260,16 @@ export default function DoctorsPage() {
             
             <div className="flex flex-col gap-1.5">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Department Name (English)
+                Department
               </label>
               <input
                 type="text"
-                placeholder="e.g. General Medicine"
-                value={inlineDeptNameEnglish}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setInlineDeptNameEnglish(val);
-                  if (!inlineDeptNameMalayalamUnicode) {
-                    setInlineDeptNameMalayalamUnicode(val);
-                  }
-                }}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
-                required
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Malayalam Name (Unicode)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. ജനറൽ മെഡിസിൻ"
-                value={inlineDeptNameMalayalamUnicode}
+                placeholder="e.g. ജനറൽ ഒ.പി"
+                value={inlineDeptNameMalayalamUnicode || inlineDeptNameEnglish}
                 onChange={(e) => {
                   const val = e.target.value;
                   setInlineDeptNameMalayalamUnicode(val);
-                  if (!inlineDeptNameMalayalamMVM || inlineDeptNameMalayalamMVM === unicodeToMVM(inlineDeptNameMalayalamUnicode)) {
-                    setInlineDeptNameMalayalamMVM(unicodeToMVM(val));
-                  }
+                  setInlineDeptNameEnglish(val);
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
                 required
@@ -1336,21 +1277,9 @@ export default function DoctorsPage() {
             </div>
             
             <div className="flex flex-col gap-1.5">
-              <div className="flex justify-between items-center">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Department MVM Code (Poster Font)
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const auto = unicodeToMVM(inlineDeptNameMalayalamUnicode || inlineDeptNameEnglish);
-                    if (auto) setInlineDeptNameMalayalamMVM(auto);
-                  }}
-                  className="text-[9px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
-                >
-                  Auto-fill
-                </button>
-              </div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Department MVM Code
+              </label>
               <input
                 type="text"
                 placeholder="e.g. P\\dÄ saUnkn³"
