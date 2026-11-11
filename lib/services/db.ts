@@ -174,19 +174,24 @@ export async function fetchAllDoctors(departmentId?: string): Promise<Doctor[]> 
 // 5. Save/Update department
 export async function saveDepartment(
   id: string,
-  data: Omit<Department, "id" | "createdAt" | "updatedAt">
+  data: Partial<Omit<Department, "id" | "createdAt" | "updatedAt">>
 ): Promise<string> {
   const finalId = id || `dept_${Date.now()}`;
   const docRef = doc(db, "departments", finalId);
   const docSnap = await getDoc(docRef);
   const isExisting = docSnap.exists();
 
+  const nameEng = (data.nameEnglish || data.nameMalayalamUnicode || "").trim();
+  const nameMal = (data.nameMalayalamUnicode || data.nameEnglish || "").trim();
+  const nameMVM = (data.nameMalayalamMVM || "").trim();
+  const order = typeof data.displayOrder === "number" && !isNaN(data.displayOrder) ? data.displayOrder : 99;
+
   await setDoc(docRef, {
-    nameEnglish: data.nameEnglish.trim(),
-    nameMalayalamUnicode: data.nameMalayalamUnicode.trim(),
-    nameMalayalamMVM: (data.nameMalayalamMVM || "").trim(),
-    displayOrder: Number(data.displayOrder),
-    isActive: Boolean(data.isActive),
+    nameEnglish: nameEng,
+    nameMalayalamUnicode: nameMal,
+    nameMalayalamMVM: nameMVM,
+    displayOrder: order,
+    isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
     aliases: data.aliases || [],
     updatedAt: serverTimestamp(),
     ...(isExisting ? {} : { createdAt: serverTimestamp() }),
@@ -198,22 +203,29 @@ export async function saveDepartment(
 // 6. Save/Update doctor
 export async function saveDoctor(
   id: string,
-  data: Omit<Doctor, "id" | "createdAt" | "updatedAt">
+  data: Partial<Omit<Doctor, "id" | "createdAt" | "updatedAt">>
 ): Promise<string> {
   const finalId = id || `doc_${Date.now()}`;
   const docRef = doc(db, "doctors", finalId);
   const docSnap = await getDoc(docRef);
   const isExisting = docSnap.exists();
 
+  const nameEng = (data.nameEnglish || data.nameMalayalamUnicode || "").trim();
+  const nameMal = (data.nameMalayalamUnicode || data.nameEnglish || "").trim();
+  const nameMVM = (data.nameMalayalamMVM || "").trim();
+  const qualEng = (data.qualificationEnglish || "").trim();
+  const qualMal = (data.qualificationMalayalamUnicode || qualEng || "").trim();
+  const qualMVM = (data.qualificationMalayalamMVM || "").trim();
+
   await setDoc(docRef, {
-    departmentId: data.departmentId,
-    nameEnglish: data.nameEnglish.trim(),
-    nameMalayalamUnicode: data.nameMalayalamUnicode.trim(),
-    nameMalayalamMVM: (data.nameMalayalamMVM || "").trim(),
-    qualificationEnglish: data.qualificationEnglish.trim(),
-    qualificationMalayalamUnicode: data.qualificationMalayalamUnicode.trim(),
-    qualificationMalayalamMVM: (data.qualificationMalayalamMVM || "").trim(),
-    isActive: Boolean(data.isActive),
+    departmentId: data.departmentId || "",
+    nameEnglish: nameEng,
+    nameMalayalamUnicode: nameMal,
+    nameMalayalamMVM: nameMVM,
+    qualificationEnglish: qualEng,
+    qualificationMalayalamUnicode: qualMal,
+    qualificationMalayalamMVM: qualMVM,
+    isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
     aliases: data.aliases || [],
     updatedAt: serverTimestamp(),
     ...(isExisting ? {} : { createdAt: serverTimestamp() }),

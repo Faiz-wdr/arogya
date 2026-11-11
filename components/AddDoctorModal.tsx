@@ -107,12 +107,16 @@ export default function AddDoctorModal({
   // Update qualification automatically when doctor changes
   useEffect(() => {
     if (doctorId && !isCustomDoctor) {
+      if (editingItem && editingItem.doctorId === doctorId && typeof editingItem.doctorQualificationEnglish === "string") {
+        setQualification(editingItem.doctorQualificationEnglish);
+        return;
+      }
       const docObj = doctors.find((d) => d.id === doctorId);
-      setQualification(docObj ? docObj.qualificationEnglish : "");
+      setQualification(docObj ? (docObj.qualificationEnglish || "") : "");
     } else if (!isCustomDoctor) {
       setQualification("");
     }
-  }, [doctorId, doctors, isCustomDoctor]);
+  }, [doctorId, doctors, isCustomDoctor, editingItem]);
 
   // Perform checks and update warnings/errors in real time
   useEffect(() => {
@@ -209,7 +213,9 @@ export default function AddDoctorModal({
         doctorNameMalayalamUnicode: customDoctorName,
         doctorNameMalayalamMVM: customDoctorMVM || unicodeToMVM(customDoctorName),
         doctorQualificationEnglish: customDoctorQualification,
-      } : {})
+      } : {
+        doctorQualificationEnglish: qualification || "",
+      })
     };
 
     if (editingItem) {
@@ -368,18 +374,21 @@ export default function AddDoctorModal({
               </div>
             </>
           ) : (
-            /* Qualification Display */
+            /* Qualification Display / Edit */
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="qualification" className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                Qualification (Auto-filled)
-              </label>
+              <div className="flex justify-between items-center">
+                <label htmlFor="qualification" className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Qualification (English)
+                </label>
+                <span className="text-[10px] text-slate-400">Optional</span>
+              </div>
               <input
                 id="qualification"
                 type="text"
-                readOnly
                 value={qualification}
-                placeholder="Select a doctor to view qualification"
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-teal-50/20 text-teal-700/70 text-sm h-11 focus:outline-none"
+                onChange={(e) => setQualification(e.target.value)}
+                placeholder="e.g. MBBS, MD (Leave blank if none)"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 text-sm h-11 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
               />
             </div>
           )}

@@ -17,7 +17,8 @@ import {
   saveGeneratedPosterMetadata,
   fetchPosterSettings,
   savePosterSettings,
-  saveDoctor
+  saveDoctor,
+  saveDepartment
 } from "@/lib/services/db";
 import { getEnglishDateString, getMalayalamDateString, getMalayalamMVMDateString } from "@/lib/utils/dateUtils";
 import { parseSchedule } from "@/lib/utils/scheduleParser";
@@ -151,6 +152,15 @@ function RequestDetailsContent() {
   const [masterDocError, setMasterDocError] = useState<string | null>(null);
   const [dismissedNewDoctorBanner, setDismissedNewDoctorBanner] = useState(false);
 
+  // Department Modal State (Fix missing MVM or Add department inline)
+  const [isDeptModalOpen, setIsDeptModalOpen] = useState(false);
+  const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
+  const [deptFormEngName, setDeptFormEngName] = useState("");
+  const [deptFormMalUni, setDeptFormMalUni] = useState("");
+  const [deptFormMalMVM, setDeptFormMalMVM] = useState("");
+  const [deptSaving, setDeptSaving] = useState(false);
+  const [deptError, setDeptError] = useState<string | null>(null);
+
   // Bulk Import States
   const [pastedText, setPastedText] = useState("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -262,9 +272,15 @@ function RequestDetailsContent() {
         doctorNameEnglish: docObj ? docObj.nameEnglish : (item.doctorNameEnglish || "Unknown Doctor"),
         doctorNameMalayalamUnicode: docObj ? docObj.nameMalayalamUnicode : (item.doctorNameMalayalamUnicode || ""),
         doctorNameMalayalamMVM: docObj ? docObj.nameMalayalamMVM : (item.doctorNameMalayalamMVM || ""),
-        doctorQualificationEnglish: docObj ? docObj.qualificationEnglish : (item.doctorQualificationEnglish || ""),
-        doctorQualificationMalayalamUnicode: docObj ? docObj.qualificationMalayalamUnicode : (item.doctorQualificationMalayalamUnicode || ""),
-        doctorQualificationMalayalamMVM: docObj ? docObj.qualificationMalayalamMVM : (item.doctorQualificationMalayalamMVM || ""),
+        doctorQualificationEnglish: typeof item.doctorQualificationEnglish === "string" 
+          ? item.doctorQualificationEnglish 
+          : (docObj?.qualificationEnglish || ""),
+        doctorQualificationMalayalamUnicode: typeof item.doctorQualificationMalayalamUnicode === "string"
+          ? item.doctorQualificationMalayalamUnicode
+          : (docObj?.qualificationMalayalamUnicode || ""),
+        doctorQualificationMalayalamMVM: typeof item.doctorQualificationMalayalamMVM === "string"
+          ? item.doctorQualificationMalayalamMVM
+          : (docObj?.qualificationMalayalamMVM || ""),
         departmentNameEnglish: dept ? dept.nameEnglish : (item.departmentNameEnglish || "Unknown Department"),
         departmentNameMalayalamUnicode: dept ? dept.nameMalayalamUnicode : (item.departmentNameMalayalamUnicode || ""),
         departmentNameMalayalamMVM: dept ? dept.nameMalayalamMVM : (item.departmentNameMalayalamMVM || ""),
@@ -489,9 +505,9 @@ function RequestDetailsContent() {
           endTime: item.endTime,
           displayOrder: index,
           itemType: item.itemType,
-          ...(item.doctorNameMalayalamUnicode ? { doctorNameMalayalamUnicode: item.doctorNameMalayalamUnicode } : {}),
-          ...(item.doctorQualificationEnglish ? { doctorQualificationEnglish: item.doctorQualificationEnglish } : {}),
-          ...(item.doctorNameEnglish ? { doctorNameEnglish: item.doctorNameEnglish } : {}),
+          doctorNameMalayalamUnicode: item.doctorNameMalayalamUnicode || "",
+          doctorQualificationEnglish: typeof item.doctorQualificationEnglish === "string" ? item.doctorQualificationEnglish : "",
+          doctorNameEnglish: item.doctorNameEnglish || "",
         }));
         await savePosterRequest(dateString, createdBy || user?.uid || "", status, payloadItems, showPhysiotherapy);
       } catch (saveErr) {
@@ -520,6 +536,91 @@ function RequestDetailsContent() {
       setMasterDocError(err?.message || "Failed to save doctor. Please try again.");
     } finally {
       setMasterDocSaving(false);
+    }
+  };
+
+  // Open Fix or Add Department Modal
+  const handleOpenFixDepartment = (deptIdOrName: string) => {
+    const existing = departments.find(
+      (d) => d.id === deptIdOrName || d.nameEnglish === deptIdOrName || d.nameMalayalamUnicode === deptIdOrName
+    );
+    if (existing) {
+      setEditingDeptId(existing.id);
+      setDeptFormEngName(existing.nameEnglish || "");
+      setDeptFormMalUni(existing.nameMalayalamUnicode || "");
+      const mvm = existing.nameMalayalamMVM || unicodeToMVM(existing.nameMalayalamUnicode || existing.nameEnglish);
+      setDeptFormMalMVM(mvm);
+    } else {
+      setEditingDeptId(null);
+      setDeptFormEngName(deptIdOrName || "");
+      setDeptFormMalUni(deptIdOrName || "");
+      setDeptFormMalMVM(unicodeToMVM(deptIdOrName || ""));
+    }
+    setDeptError(null);
+    setIsDeptModalOpen(true);
+  };
+
+  // Save Department from Modal
+  const handleSaveDeptModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const eng = deptFormEngName.trim() || deptFormMalUni.trim();
+    const mal = deptFormMalUni.trim() || deptFormEngName.trim();
+    const mvm = deptFormMalMVM.trim() || unicodeToMVM(mal);
+
+    if (!eng && !mal) {
+      setDeptError("Please provide a department name.");
+      return;
+    }
+    if (!mvm) {
+      setDeptError("Please provide the department MVM code for poster generation.");
+      return;
+    }
+
+    setDeptSaving(true);
+    setDeptError(null);
+    try {
+      const targetId = editingDeptId || `dept_${Date.now()}`;
+      await saveDepartment(targetId, {
+        nameEnglish: eng,
+        nameMalayalamUnicode: mal,
+        nameMalayalamMVM: mvm,
+        isActive: true,
+      });
+
+      const refreshedDepts = await fetchActiveDepartments();
+      setDepartments(refreshedDepts);
+
+      // Sync schedule items in local state with updated department data
+      setScheduleItems((prev) =>
+        prev.map((it) =>
+          it.departmentId === targetId
+            ? {
+                ...it,
+                departmentNameEnglish: eng,
+                departmentNameMalayalamUnicode: mal,
+                departmentNameMalayalamMVM: mvm,
+              }
+            : it
+        )
+      );
+
+      if (isAddMasterDoctorModalOpen) {
+        setMasterDocDepartmentId(targetId);
+      }
+
+      setValidationErrors((prev) =>
+        prev.filter((err) => err.id !== targetId && err.name !== eng && err.name !== mal)
+      );
+
+      setIsDeptModalOpen(false);
+      setIsPosterOutdated(true);
+      setToastMessage(`Department "${eng || mal}" saved successfully!`);
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err: any) {
+      console.error(err);
+      setDeptError(err?.message || "Failed to save department.");
+    } finally {
+      setDeptSaving(false);
     }
   };
 
@@ -806,9 +907,9 @@ function RequestDetailsContent() {
         endTime: item.endTime,
         displayOrder: index,
         itemType: item.itemType,
-        ...(item.doctorNameMalayalamUnicode ? { doctorNameMalayalamUnicode: item.doctorNameMalayalamUnicode } : {}),
-        ...(item.doctorQualificationEnglish ? { doctorQualificationEnglish: item.doctorQualificationEnglish } : {}),
-        ...(item.doctorNameEnglish ? { doctorNameEnglish: item.doctorNameEnglish } : {}),
+        doctorNameMalayalamUnicode: item.doctorNameMalayalamUnicode || "",
+        doctorQualificationEnglish: typeof item.doctorQualificationEnglish === "string" ? item.doctorQualificationEnglish : "",
+        doctorNameEnglish: item.doctorNameEnglish || "",
       }));
 
       await savePosterRequest(dateString, createdBy || user.uid, status, payloadItems, showPhysiotherapy);
@@ -837,7 +938,7 @@ function RequestDetailsContent() {
             id: item.departmentId,
             name: item.departmentNameEnglish || "Fixed Service Department",
             field: "Department MVM Value",
-            path: "/designer/departments",
+            path: "/designer/doctors",
           });
         }
       } else {
@@ -848,7 +949,7 @@ function RequestDetailsContent() {
             id: item.departmentId,
             name: item.departmentNameEnglish || "Department",
             field: "Department MVM Value",
-            path: "/designer/departments",
+            path: "/designer/doctors",
           });
         }
         if (!item.doctorId || !doctors.some(d => d.id === item.doctorId)) {
@@ -1285,12 +1386,34 @@ function RequestDetailsContent() {
                                             {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
                                           </span>
 
-                                          {/* Department MVM Warning */}
+                                          {/* Edit Department Button */}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleOpenFixDepartment(group.departmentId);
+                                            }}
+                                            className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-0.5 text-[9px] font-semibold"
+                                            title="Edit Department Name & MVM"
+                                          >
+                                            <Edit2 className="h-3 w-3" />
+                                            <span>Edit</span>
+                                          </button>
+
+                                          {/* Department MVM Warning / Fix Button */}
                                           {isDeptMvmMissing && (
-                                            <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-400 text-amber-950 flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleOpenFixDepartment(group.departmentId);
+                                              }}
+                                              className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-400 hover:bg-amber-300 text-amber-950 flex items-center gap-1 shrink-0 transition-colors cursor-pointer shadow-2xs"
+                                              title="Click to add missing Department MVM"
+                                            >
                                               <span className="h-1 w-1 rounded-full bg-amber-900 animate-pulse"></span>
-                                              Dept MVM missing
-                                            </span>
+                                              Dept MVM missing (Fix Now)
+                                            </button>
                                           )}
                                         </div>
                                       )}
@@ -1414,12 +1537,34 @@ function RequestDetailsContent() {
                                             {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
                                           </span>
 
-                                          {/* Department MVM Warning */}
+                                          {/* Edit Department Button */}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleOpenFixDepartment(group.departmentId);
+                                            }}
+                                            className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-0.5 text-[9px] font-semibold"
+                                            title="Edit Department Name & MVM"
+                                          >
+                                            <Edit2 className="h-3 w-3" />
+                                            <span>Edit</span>
+                                          </button>
+
+                                          {/* Department MVM Warning / Fix Button */}
                                           {isDeptMvmMissing && (
-                                            <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-400 text-amber-950 flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleOpenFixDepartment(group.departmentId);
+                                              }}
+                                              className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-400 hover:bg-amber-300 text-amber-950 flex items-center gap-1 shrink-0 transition-colors cursor-pointer shadow-2xs"
+                                              title="Click to add missing Department MVM"
+                                            >
                                               <span className="h-1 w-1 rounded-full bg-amber-900 animate-pulse"></span>
-                                              Dept MVM missing
-                                            </span>
+                                              Dept MVM missing (Fix Now)
+                                            </button>
                                           )}
                                         </div>
                                       )}
@@ -1664,21 +1809,37 @@ function RequestDetailsContent() {
             <form onSubmit={handleSaveMasterDoctor} className="flex flex-col gap-3.5">
               {/* Department */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Department
-                </label>
+                <div className="flex justify-between items-center">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Department
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenFixDepartment("")}
+                    className="text-[10px] font-bold text-teal-600 hover:text-teal-700 cursor-pointer"
+                  >
+                    + Add New Department
+                  </button>
+                </div>
                 <select
                   value={masterDocDepartmentId}
-                  onChange={(e) => setMasterDocDepartmentId(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === "ADD_NEW_DEPT") {
+                      handleOpenFixDepartment("");
+                    } else {
+                      setMasterDocDepartmentId(e.target.value);
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white h-10 cursor-pointer"
                   required
                 >
                   <option value="">Select Department</option>
+                  <option value="ADD_NEW_DEPT" className="text-teal-600 font-bold">+ Add New Department...</option>
                   {departments
                     .filter((d) => d.id !== "dept_physiotherapy")
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.nameEnglish} ({d.nameMalayalamUnicode})
+                        {d.nameEnglish} ({d.nameMalayalamUnicode}) {!d.nameMalayalamMVM ? "⚠️ Missing MVM" : ""}
                       </option>
                     ))}
                 </select>
@@ -1840,6 +2001,17 @@ function RequestDetailsContent() {
                     >
                       Add Now
                     </button>
+                  ) : err.type === "department" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowValidationModal(false);
+                        handleOpenFixDepartment(err.id || err.name);
+                      }}
+                      className="shrink-0 bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg font-bold text-[10px] cursor-pointer transition-colors shadow-2xs"
+                    >
+                      Fix MVM
+                    </button>
                   ) : (
                     <Link
                       href={err.path}
@@ -1859,6 +2031,149 @@ function RequestDetailsContent() {
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Fix / Add Department Modal */}
+      {isDeptModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fadeIn">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-100 p-6 flex flex-col gap-4 shadow-2xl animate-scaleUp">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-teal-700">
+                <Building className="h-5 w-5" />
+                <h3 className="font-bold text-slate-900 text-base">
+                  {editingDeptId ? "Fix Department MVM" : "Add New Department"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeptModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-50 text-slate-400 cursor-pointer"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+
+            {deptError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-100 text-xs font-semibold text-red-650 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />
+                <span>{deptError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveDeptModal} className="flex flex-col gap-3.5">
+              {/* Department Name English */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Department Name (English)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. General Medicine"
+                  value={deptFormEngName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDeptFormEngName(val);
+                    if (!deptFormMalMVM || deptFormMalMVM === unicodeToMVM(deptFormMalUni || deptFormEngName)) {
+                      const auto = unicodeToMVM(deptFormMalUni || val);
+                      if (auto) setDeptFormMalMVM(auto);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white h-10"
+                  required
+                />
+              </div>
+
+              {/* Department Name Malayalam Unicode */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Department Name (Malayalam Unicode)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. ജനറൽ മെഡിസിൻ"
+                  value={deptFormMalUni}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDeptFormMalUni(val);
+                    if (!deptFormMalMVM || deptFormMalMVM === unicodeToMVM(deptFormMalUni || deptFormEngName)) {
+                      const auto = unicodeToMVM(val || deptFormEngName);
+                      if (auto) setDeptFormMalMVM(auto);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white h-10"
+                />
+              </div>
+
+              {/* Department MVM Code */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between items-center">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Department MVM Code (Poster Font)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const auto = unicodeToMVM(deptFormMalUni || deptFormEngName);
+                      if (auto) setDeptFormMalMVM(auto);
+                    }}
+                    className="text-[10px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
+                  >
+                    Auto-fill
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="e.g. P\\dÄ saUnkn³"
+                  value={deptFormMalMVM}
+                  onChange={(e) => setDeptFormMalMVM(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs font-semibold text-slate-900 bg-white h-10 font-mono"
+                  required
+                />
+              </div>
+
+              {deptFormMalMVM && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-teal-50/50 border border-teal-100 text-xs">
+                  <span className="text-[10px] font-bold text-teal-700 uppercase tracking-wider shrink-0">
+                    Poster Font Preview:
+                  </span>
+                  <span
+                    className="text-base text-teal-900 font-bold truncate"
+                    style={{ fontFamily: "'MVMAthira-Bold', sans-serif" }}
+                  >
+                    {deptFormMalMVM}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 mt-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsDeptModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deptSaving}
+                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  {deptSaving ? (
+                    <>
+                      <div className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{editingDeptId ? "Update MVM" : "Add Department"}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -61,6 +61,7 @@ export default function DoctorsPage() {
   const [showDeptManager, setShowDeptManager] = useState(false);
   const [editingDept, setEditingDept] = useState<Department | null>(null);
   const [deptNameEnglish, setDeptNameEnglish] = useState("");
+  const [deptNameMalayalamUnicode, setDeptNameMalayalamUnicode] = useState("");
   const [deptNameMalayalamMVM, setDeptNameMalayalamMVM] = useState("");
   const [deptDisplayOrder, setDeptDisplayOrder] = useState(1);
   const [deptIsActive, setDeptIsActive] = useState(true);
@@ -70,6 +71,7 @@ export default function DoctorsPage() {
   // Inline Add Department States
   const [showInlineAddDept, setShowInlineAddDept] = useState(false);
   const [inlineDeptNameEnglish, setInlineDeptNameEnglish] = useState("");
+  const [inlineDeptNameMalayalamUnicode, setInlineDeptNameMalayalamUnicode] = useState("");
   const [inlineDeptNameMalayalamMVM, setInlineDeptNameMalayalamMVM] = useState("");
   const [inlineDeptSaving, setInlineDeptSaving] = useState(false);
   const [inlineDeptError, setInlineDeptError] = useState<string | null>(null);
@@ -323,6 +325,26 @@ export default function DoctorsPage() {
     setIsModalOpen(true);
   };
 
+  // Open modal for adding department
+  const handleOpenAddDept = () => {
+    setEditingDept(null);
+    setInlineDeptNameEnglish("");
+    setInlineDeptNameMalayalamUnicode("");
+    setInlineDeptNameMalayalamMVM("");
+    setInlineDeptError(null);
+    setShowInlineAddDept(true);
+  };
+
+  // Open modal for editing department
+  const handleOpenEditDept = (dept: Department) => {
+    setEditingDept(dept);
+    setInlineDeptNameEnglish(dept.nameEnglish || "");
+    setInlineDeptNameMalayalamUnicode(dept.nameMalayalamUnicode || dept.nameEnglish || "");
+    setInlineDeptNameMalayalamMVM(dept.nameMalayalamMVM || "");
+    setInlineDeptError(null);
+    setShowInlineAddDept(true);
+  };
+
   // Watch for deactivation warnings
   useEffect(() => {
     if (editingDoc && !isActive && editingDoc.isActive) {
@@ -356,8 +378,8 @@ export default function DoctorsPage() {
     setFormError(null);
     setSaving(true);
 
-    if (!departmentId || !nameEnglish || !qualificationEnglish) {
-      setFormError("Please fill in the doctor name and qualification.");
+    if (!departmentId || !nameEnglish) {
+      setFormError("Please select a department and enter the doctor name.");
       setSaving(false);
       return;
     }
@@ -399,13 +421,15 @@ export default function DoctorsPage() {
     departmentId: string;
     departmentNameEnglish: string;
     departmentNameMalayalamUnicode: string;
+    departmentNameMalayalamMVM: string;
     items: Doctor[];
   }[] = [];
 
   filteredDoctors.forEach((docItem) => {
     const dept = departments.find((d) => d.id === docItem.departmentId);
     const deptNameEng = dept ? dept.nameEnglish : "Unknown Department";
-    const deptNameMal = dept ? dept.nameMalayalamUnicode : "Unknown Department";
+    const deptNameMal = dept ? (dept.nameMalayalamUnicode || dept.nameEnglish) : "Unknown Department";
+    const deptNameMVM = dept ? (dept.nameMalayalamMVM || "") : "";
     const existingGroup = groupedDocs.find((g) => g.departmentId === docItem.departmentId);
 
     if (existingGroup) {
@@ -415,6 +439,7 @@ export default function DoctorsPage() {
         departmentId: docItem.departmentId,
         departmentNameEnglish: deptNameEng,
         departmentNameMalayalamUnicode: deptNameMal,
+        departmentNameMalayalamMVM: deptNameMVM,
         items: [docItem],
       });
     }
@@ -569,11 +594,39 @@ export default function DoctorsPage() {
               key={group.departmentId}
               className="w-full bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-xs flex flex-col p-5"
             >
-              {/* Department Header Badge */}
-              <div className="pb-2.5 border-b border-slate-100 flex justify-between items-center mb-3.5">
-                <span className="text-xs font-bold text-[#029688] uppercase tracking-wider">
-                  {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
-                </span>
+              {/* Department Header Badge & Actions */}
+              <div className="pb-2.5 border-b border-slate-100 flex justify-between items-center mb-3.5 flex-wrap gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-[#029688] uppercase tracking-wider">
+                    {group.departmentNameMalayalamUnicode || group.departmentNameEnglish}
+                  </span>
+                  {group.departmentNameMalayalamMVM ? (
+                    <span 
+                      className="text-xs text-slate-800 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-100 font-bold block"
+                      style={{ fontFamily: "'MVMAthira-Bold', sans-serif" }}
+                      title="Department MVM Preview"
+                    >
+                      {group.departmentNameMalayalamMVM}
+                    </span>
+                  ) : (
+                    <span className="text-[9.5px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-100 flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      <span>Dept MVM Missing</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dept = departments.find((d) => d.id === group.departmentId);
+                      if (dept) handleOpenEditDept(dept);
+                    }}
+                    className="px-2 py-1 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-semibold border border-slate-200 bg-white shadow-3xs"
+                    title="Edit Department Name & MVM"
+                  >
+                    <Edit2 className="h-3 w-3 text-slate-400" />
+                    <span>Edit Dept</span>
+                  </button>
+                </div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   {group.items.length} {group.items.length === 1 ? "Doctor" : "Doctors"}
                 </span>
@@ -769,19 +822,18 @@ export default function DoctorsPage() {
                 />
               </div>
 
-              {/* Qualification */}
+              {/* Qualification (Optional) */}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="qualEng" className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Qualification (Malayalam Unicode / English)
+                  Qualification (Optional)
                 </label>
                 <input
                   id="qualEng"
                   type="text"
-                  placeholder="e.g. MBBS, MD"
+                  placeholder="e.g. MBBS, MD (Optional)"
                   value={qualificationEnglish}
                   onChange={(e) => setQualificationEnglish(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-sm text-slate-900 bg-white h-11"
-                  required
                 />
               </div>
 
@@ -912,6 +964,7 @@ export default function DoctorsPage() {
                   setShowDeptManager(false);
                   setEditingDept(null);
                   setDeptNameEnglish("");
+                  setDeptNameMalayalamUnicode("");
                   setDeptNameMalayalamMVM("");
                   setDeptDisplayOrder(1);
                   setDeptIsActive(true);
@@ -933,10 +986,12 @@ export default function DoctorsPage() {
                   setDeptSaving(true);
                   try {
                     const finalId = editingDept ? editingDept.id : "";
+                    const malUni = deptNameMalayalamUnicode.trim() || deptNameEnglish.trim();
+                    const mvmVal = deptNameMalayalamMVM.trim() || unicodeToMVM(malUni);
                     await saveDepartment(finalId, {
-                      nameEnglish: deptNameEnglish,
-                      nameMalayalamUnicode: deptNameEnglish,
-                      nameMalayalamMVM: deptNameMalayalamMVM,
+                      nameEnglish: deptNameEnglish.trim(),
+                      nameMalayalamUnicode: malUni,
+                      nameMalayalamMVM: mvmVal,
                       displayOrder: editingDept ? editingDept.displayOrder : (departments.length + 1),
                       isActive: deptIsActive,
                     });
@@ -944,6 +999,7 @@ export default function DoctorsPage() {
                     // Reset Form
                     setEditingDept(null);
                     setDeptNameEnglish("");
+                    setDeptNameMalayalamUnicode("");
                     setDeptNameMalayalamMVM("");
                     setDeptDisplayOrder(departments.length + 1);
                     setDeptIsActive(true);
@@ -970,21 +1026,43 @@ export default function DoctorsPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Department Name */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Department Name English */}
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="deptNameEng" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Department Name (Malayalam Unicode)
+                      Department (English)
                     </label>
                     <input
                       id="deptNameEng"
                       type="text"
-                      placeholder="e.g. ജനറൽ ഒ.പി"
+                      placeholder="e.g. General Medicine"
                       value={deptNameEnglish}
                       onChange={(e) => {
                         const val = e.target.value;
                         setDeptNameEnglish(val);
-                        if (!deptNameMalayalamMVM || deptNameMalayalamMVM === unicodeToMVM(deptNameEnglish)) {
+                        if (!deptNameMalayalamUnicode) {
+                          setDeptNameMalayalamUnicode(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
+                      required
+                    />
+                  </div>
+
+                  {/* Department Name Malayalam Unicode */}
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="deptNameMalUni" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Malayalam (Unicode)
+                    </label>
+                    <input
+                      id="deptNameMalUni"
+                      type="text"
+                      placeholder="e.g. ജനറൽ മെഡിസിൻ"
+                      value={deptNameMalayalamUnicode}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeptNameMalayalamUnicode(val);
+                        if (!deptNameMalayalamMVM || deptNameMalayalamMVM === unicodeToMVM(deptNameMalayalamUnicode)) {
                           setDeptNameMalayalamMVM(unicodeToMVM(val));
                         }
                       }}
@@ -995,19 +1073,45 @@ export default function DoctorsPage() {
 
                   {/* Malayalam MVM Value */}
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="deptNameMalMvm" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Malayalam MVM (Optional)
-                    </label>
+                    <div className="flex justify-between items-center">
+                      <label htmlFor="deptNameMalMvm" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        Department MVM Code
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const auto = unicodeToMVM(deptNameMalayalamUnicode || deptNameEnglish);
+                          if (auto) setDeptNameMalayalamMVM(auto);
+                        }}
+                        className="text-[9px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
+                        title="Auto-convert Unicode to MVM"
+                      >
+                        Auto-fill
+                      </button>
+                    </div>
                     <input
                       id="deptNameMalMvm"
                       type="text"
-                      placeholder="e.g. P\\dÄ H.¸n."
+                      placeholder="e.g. P\\dÄ saUnkn³"
                       value={deptNameMalayalamMVM}
                       onChange={(e) => setDeptNameMalayalamMVM(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10 font-mono"
+                      required
                     />
                   </div>
                 </div>
+
+                {deptNameMalayalamMVM && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-teal-50/50 border border-teal-100 text-xs">
+                    <span className="text-[10px] font-bold text-teal-700 uppercase tracking-wider shrink-0">Poster Font Preview:</span>
+                    <span
+                      className="text-base text-teal-900 font-bold truncate"
+                      style={{ fontFamily: "'MVMAthira-Bold', sans-serif" }}
+                    >
+                      {deptNameMalayalamMVM}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex flex-col sm:flex-row gap-4 items-end">
                   {/* Active Toggle & Save Button */}
@@ -1052,6 +1156,7 @@ export default function DoctorsPage() {
                         onClick={() => {
                           setEditingDept(null);
                           setDeptNameEnglish("");
+                          setDeptNameMalayalamUnicode("");
                           setDeptNameMalayalamMVM("");
                           setDeptDisplayOrder(departments.length + 1);
                           setDeptIsActive(true);
@@ -1113,11 +1218,7 @@ export default function DoctorsPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              setEditingDept(dept);
-                              setDeptNameEnglish(dept.nameEnglish);
-                              setDeptNameMalayalamMVM(dept.nameMalayalamMVM || "");
-                              setDeptDisplayOrder(dept.displayOrder);
-                              setDeptIsActive(dept.isActive);
+                              handleOpenEditDept(dept);
                             }}
                             className="p-1.5 rounded-lg border border-slate-100 text-slate-650 hover:bg-slate-50 transition-colors cursor-pointer bg-white h-8 w-8 flex items-center justify-center"
                             title="Edit Department"
@@ -1163,17 +1264,21 @@ export default function DoctorsPage() {
           </div>
         </div>
       )}
-      {/* Inline Add Department Dialog Modal */}
+      {/* Inline Add / Edit Department Dialog Modal */}
       {showInlineAddDept && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-100 p-5 flex flex-col gap-4 shadow-2xl animate-scaleUp">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm">Add New Department</h3>
+              <h3 className="font-bold text-slate-900 text-sm">
+                {editingDept ? "Edit Department Details" : "Add New Department"}
+              </h3>
               <button
                 type="button"
                 onClick={() => {
                   setShowInlineAddDept(false);
+                  setEditingDept(null);
                   setInlineDeptNameEnglish("");
+                  setInlineDeptNameMalayalamUnicode("");
                   setInlineDeptNameMalayalamMVM("");
                   setInlineDeptError(null);
                   setDepartmentId(""); // Reset select choice
@@ -1192,16 +1297,36 @@ export default function DoctorsPage() {
             
             <div className="flex flex-col gap-1.5">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Department Name (Malayalam Unicode)
+                Department Name (English)
               </label>
               <input
                 type="text"
-                placeholder="e.g. ജനറൽ ഒ.പി"
+                placeholder="e.g. General Medicine"
                 value={inlineDeptNameEnglish}
                 onChange={(e) => {
                   const val = e.target.value;
                   setInlineDeptNameEnglish(val);
-                  if (!inlineDeptNameMalayalamMVM || inlineDeptNameMalayalamMVM === unicodeToMVM(inlineDeptNameEnglish)) {
+                  if (!inlineDeptNameMalayalamUnicode) {
+                    setInlineDeptNameMalayalamUnicode(val);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10"
+                required
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Malayalam Name (Unicode)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. ജനറൽ മെഡിസിൻ"
+                value={inlineDeptNameMalayalamUnicode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInlineDeptNameMalayalamUnicode(val);
+                  if (!inlineDeptNameMalayalamMVM || inlineDeptNameMalayalamMVM === unicodeToMVM(inlineDeptNameMalayalamUnicode)) {
                     setInlineDeptNameMalayalamMVM(unicodeToMVM(val));
                   }
                 }}
@@ -1211,24 +1336,51 @@ export default function DoctorsPage() {
             </div>
             
             <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Malayalam MVM (Optional)
-              </label>
+              <div className="flex justify-between items-center">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Department MVM Code (Poster Font)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const auto = unicodeToMVM(inlineDeptNameMalayalamUnicode || inlineDeptNameEnglish);
+                    if (auto) setInlineDeptNameMalayalamMVM(auto);
+                  }}
+                  className="text-[9px] text-teal-600 hover:text-teal-700 font-bold cursor-pointer"
+                >
+                  Auto-fill
+                </button>
+              </div>
               <input
                 type="text"
-                placeholder="e.g. P\\dÄ H.¸n."
+                placeholder="e.g. P\\dÄ saUnkn³"
                 value={inlineDeptNameMalayalamMVM}
                 onChange={(e) => setInlineDeptNameMalayalamMVM(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 text-xs text-slate-900 bg-white h-10 font-mono"
+                required
               />
             </div>
+
+            {inlineDeptNameMalayalamMVM && (
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-teal-50/50 border border-teal-100 text-xs">
+                <span className="text-[9.5px] font-bold text-teal-700 uppercase tracking-wider shrink-0">Preview:</span>
+                <span
+                  className="text-sm text-teal-900 font-bold truncate"
+                  style={{ fontFamily: "'MVMAthira-Bold', sans-serif" }}
+                >
+                  {inlineDeptNameMalayalamMVM}
+                </span>
+              </div>
+            )}
             
             <div className="flex gap-2.5 mt-2">
               <button
                 type="button"
                 onClick={() => {
                   setShowInlineAddDept(false);
+                  setEditingDept(null);
                   setInlineDeptNameEnglish("");
+                  setInlineDeptNameMalayalamUnicode("");
                   setInlineDeptNameMalayalamMVM("");
                   setInlineDeptError(null);
                   setDepartmentId(""); // Reset select choice
@@ -1239,28 +1391,37 @@ export default function DoctorsPage() {
               </button>
               <button
                 type="button"
-                disabled={inlineDeptSaving || !inlineDeptNameEnglish}
+                disabled={inlineDeptSaving || (!inlineDeptNameEnglish && !inlineDeptNameMalayalamUnicode)}
                 onClick={async () => {
                   setInlineDeptSaving(true);
                   setInlineDeptError(null);
                   try {
-                    const newDeptId = await saveDepartment("", {
-                      nameEnglish: inlineDeptNameEnglish,
-                      nameMalayalamUnicode: inlineDeptNameEnglish,
-                      nameMalayalamMVM: inlineDeptNameMalayalamMVM,
-                      displayOrder: departments.length + 1,
-                      isActive: true,
+                    const eng = inlineDeptNameEnglish.trim() || inlineDeptNameMalayalamUnicode.trim();
+                    const mal = inlineDeptNameMalayalamUnicode.trim() || inlineDeptNameEnglish.trim();
+                    const mvm = inlineDeptNameMalayalamMVM.trim() || unicodeToMVM(mal);
+
+                    const targetId = editingDept ? editingDept.id : "";
+                    const newDeptId = await saveDepartment(targetId, {
+                      nameEnglish: eng,
+                      nameMalayalamUnicode: mal,
+                      nameMalayalamMVM: mvm,
+                      displayOrder: editingDept ? editingDept.displayOrder : (departments.length + 1),
+                      isActive: editingDept ? editingDept.isActive : true,
                     });
                     
                     // Reload departments in page data
                     await loadData();
                     
-                    // Automatically select the new department
-                    setDepartmentId(newDeptId);
+                    // Automatically select if adding
+                    if (!editingDept) {
+                      setDepartmentId(newDeptId);
+                    }
                     
                     // Close inline modal
                     setShowInlineAddDept(false);
+                    setEditingDept(null);
                     setInlineDeptNameEnglish("");
+                    setInlineDeptNameMalayalamUnicode("");
                     setInlineDeptNameMalayalamMVM("");
                   } catch (err: any) {
                     console.error(err);
@@ -1269,9 +1430,9 @@ export default function DoctorsPage() {
                     setInlineDeptSaving(false);
                   }
                 }}
-                className="flex-1 bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 text-white font-bold text-xs rounded-xl py-2.5 transition-colors cursor-pointer h-10 flex items-center justify-center"
+                className="flex-1 bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 text-white font-bold text-xs rounded-xl py-2.5 transition-colors cursor-pointer h-10 flex items-center justify-center shadow-xs"
               >
-                {inlineDeptSaving ? "Saving..." : "Add"}
+                {inlineDeptSaving ? "Saving..." : (editingDept ? "Save Changes" : "Add Dept")}
               </button>
             </div>
           </div>

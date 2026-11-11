@@ -136,7 +136,10 @@ export function generatePosterHtml(
             ${deptItems
           .map((item) => {
             let docName = item.doctorNameMalayalamMVM || item.doctorNameEnglish || item.doctorNameMalayalamUnicode || "[Missing Name]";
-            let qual = item.doctorQualificationEnglish || "";
+            let qual = (item.doctorQualificationEnglish || "").trim();
+            if (qual === "-" || qual === "—" || qual.toLowerCase() === "nil" || qual.toLowerCase() === "none") {
+              qual = "";
+            }
 
             // Check if department is General OP
             const isGeneralOp =

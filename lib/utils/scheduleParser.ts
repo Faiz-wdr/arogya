@@ -393,9 +393,7 @@ export function parseSchedule(
     // 2. Check if line matches a Qualification
     if (isQual) {
       if (currentDoctor) {
-        if (currentDoctor.isUnknownDoctor) {
-          currentDoctor.qualification = line.trim();
-        }
+        currentDoctor.qualification = line.trim();
         currentDoctor.originalText += "\n" + line;
       } else {
         parsedItems.push({
@@ -464,7 +462,7 @@ export function parseSchedule(
             doctor: docCheck.matchedDoctor,
             doctorNameUnicode: docCheck.matchedDoctor.nameMalayalamUnicode,
             isUnknownDoctor: false,
-            qualification: docCheck.matchedDoctor.qualificationEnglish || "",
+            qualification: "", // Only set if a qualification line is explicitly given in the schedule text
             startTime: "",
             endTime: "",
             status: "Matched",
