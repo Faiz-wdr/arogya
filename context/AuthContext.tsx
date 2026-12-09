@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { User, onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { setCurrentTenantId } from "@/lib/services/db";
 
@@ -53,89 +53,80 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (firebaseUser) {
         setAuthError(null);
-        // Fetch and listen to user profile in Firestore
         const userDocRef = doc(db, "users", firebaseUser.uid);
         const isSuperAdmin = firebaseUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL;
-        try {
-          const userDoc = await getDoc(userDocRef);
 
-          if (!userDoc.exists()) {
-            if (isSuperAdmin) {
-              const superProfile: UserProfile = {
-                name: "Faiz (Super Admin)",
-                email: SUPER_ADMIN_EMAIL,
-                role: "superadmin",
-                isActive: true,
-                tenantId: "arogya",
-                posterLayout: "v2",
-                createdAt: serverTimestamp(),
-              };
-              await setDoc(userDocRef, superProfile);
-            } else {
-              // Auto-provision user as staff if no profile document exists yet
-              const defaultProfile: UserProfile = {
-                name: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "Hospital Staff",
-                email: firebaseUser.email || "",
-                role: "staff",
-                isActive: true,
-                tenantId: "arogya",
-                posterLayout: "v2",
-                createdAt: serverTimestamp(),
-              };
-              await setDoc(userDocRef, defaultProfile);
-            }
-          } else {
-            const existingData = userDoc.data() as UserProfile;
-            if (existingData?.isDeleted && !isSuperAdmin) {
-              await signOut(auth);
-              setUser(null);
-              setProfile(null);
-              setAuthError("This account has been removed by the administrator.");
+        // Immediately unblock Super Admin redirect without waiting for redundant getDoc round-trips
+        if (isSuperAdmin) {
+          setCurrentTenantId("arogya");
+          setProfile({
+            name: "Faiz (Super Admin)",
+            email: SUPER_ADMIN_EMAIL,
+            role: "superadmin",
+            isActive: true,
+            tenantId: "arogya",
+            posterLayout: "v2",
+            createdAt: null,
+          });
+          setLoading(false);
+        }
+
+        // Single real-time listener (replaces sequential getDoc + onSnapshot)
+        unsubscribeDoc = onSnapshot(
+          userDocRef,
+          async (snapshot) => {
+            if (!snapshot.exists()) {
+              if (isSuperAdmin) {
+                const superProfile: UserProfile = {
+                  name: "Faiz (Super Admin)",
+                  email: SUPER_ADMIN_EMAIL,
+                  role: "superadmin",
+                  isActive: true,
+                  tenantId: "arogya",
+                  posterLayout: "v2",
+                  createdAt: serverTimestamp(),
+                };
+                await setDoc(userDocRef, superProfile).catch(() => {});
+              } else {
+                const defaultProfile: UserProfile = {
+                  name: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "Hospital Staff",
+                  email: firebaseUser.email || "",
+                  role: "staff",
+                  isActive: true,
+                  tenantId: "arogya",
+                  posterLayout: "v2",
+                  createdAt: serverTimestamp(),
+                };
+                await setDoc(userDocRef, defaultProfile).catch(() => {});
+              }
               setLoading(false);
               return;
             }
-            if (isSuperAdmin && existingData?.role !== "superadmin") {
-              await setDoc(
-                userDocRef,
-                { role: "superadmin", isActive: true },
-                { merge: true }
-              );
-            }
-          }
 
-          // Real-time listener for user profile changes
-          unsubscribeDoc = onSnapshot(
-            userDocRef,
-            (snapshot) => {
-              if (snapshot.exists()) {
-                const data = snapshot.data() as UserProfile;
-                if (data?.isDeleted && !isSuperAdmin) {
-                  signOut(auth).catch(() => {});
-                  setUser(null);
-                  setProfile(null);
-                  setAuthError("This account has been removed by the administrator.");
-                } else {
-                  setCurrentTenantId(data.tenantId || "arogya");
-                  setProfile(data);
-                }
-              } else {
-                setCurrentTenantId("arogya");
-                setProfile(null);
+            const data = snapshot.data() as UserProfile;
+            if (data?.isDeleted && !isSuperAdmin) {
+              signOut(auth).catch(() => {});
+              setUser(null);
+              setProfile(null);
+              setAuthError("This account has been removed by the administrator.");
+            } else {
+              if (isSuperAdmin && data?.role !== "superadmin") {
+                setDoc(userDocRef, { role: "superadmin", isActive: true }, { merge: true }).catch(() => {});
               }
-              setLoading(false);
-            },
-            (error) => {
-              console.error("Error listening to profile changes:", error);
-              setAuthError(error?.message || "Failed to load user profile.");
-              setLoading(false);
+              setCurrentTenantId(data.tenantId || "arogya");
+              setProfile(isSuperAdmin ? { ...data, role: "superadmin", isActive: true } : data);
             }
-          );
-        } catch (error: any) {
-          console.error("Error fetching user profile:", error);
-          setAuthError(error?.message || "Failed to load user profile.");
-          setProfile(null);
-          setLoading(false);
-        }
+            setLoading(false);
+          },
+          (error) => {
+            console.error("Error listening to profile changes:", error);
+            if (!isSuperAdmin) {
+              setAuthError(error?.message || "Failed to load user profile.");
+              setProfile(null);
+            }
+            setLoading(false);
+          }
+        );
       } else {
         setProfile(null);
         setLoading(false);
