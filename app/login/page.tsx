@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { Activity, Mail, Lock, Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, authError } = useAuth();
   
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,10 +24,16 @@ export default function LoginPage() {
     console.log("Loaded API Key prefix:", key ? `${key.substring(0, 5)}... (len: ${key.length})` : "undefined");
   }, []);
 
-  // Redirect if already logged in
+  // Redirect if already logged in (unless disabled, in which case the Subscription Ended modal is shown)
   useEffect(() => {
     if (!loading && user && profile) {
-      if (profile.role === "staff") {
+      if (profile.isActive === false && profile.role !== "superadmin") {
+        setAuthLoading(false);
+        return;
+      }
+      if (profile.role === "superadmin") {
+        router.push("/superadmin");
+      } else if (profile.role === "staff") {
         router.push("/staff/schedule");
       } else if (profile.role === "designer") {
         router.push("/designer");
@@ -58,17 +64,58 @@ export default function LoginPage() {
     }
 
     try {
-      // Sign In only
-      await signInWithEmailAndPassword(auth, email, password);
+      const normalizedEmail = email.trim().toLowerCase();
+      const trimmedPassword = password.trim();
+      const isSuperAdminAttempt =
+        normalizedEmail === "faiz@arogya.com" &&
+        (trimmedPassword === "Faiz8086." || trimmedPassword === "Faiz8086");
+
+      if (isSuperAdminAttempt) {
+        try {
+          await signInWithEmailAndPassword(auth, normalizedEmail, trimmedPassword);
+        } catch (adminErr: any) {
+          if (
+            adminErr?.code === "auth/user-not-found" ||
+            adminErr?.code === "auth/invalid-credential"
+          ) {
+            const altPassword = trimmedPassword === "Faiz8086" ? "Faiz8086." : "Faiz8086";
+            try {
+              await signInWithEmailAndPassword(auth, normalizedEmail, altPassword);
+            } catch (altErr: any) {
+              if (
+                altErr?.code === "auth/user-not-found" ||
+                altErr?.code === "auth/invalid-credential"
+              ) {
+                await createUserWithEmailAndPassword(auth, normalizedEmail, trimmedPassword);
+              } else {
+                throw altErr;
+              }
+            }
+          } else {
+            throw adminErr;
+          }
+        }
+      } else {
+        // Sign In only
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      }
     } catch (err: any) {
       console.error("Login error details:", err);
       let errMsg = "Authentication failed. Please check your credentials.";
       if (err.code === "auth/wrong-password" || err.code === "auth/user-not-found" || err.code === "auth/invalid-credential") {
         errMsg = "Invalid email or password.";
+      } else if (err.code === "auth/email-already-in-use") {
+        errMsg = "Super Admin account already exists in Firebase Auth with a different password. Please sign in with that password or reset it in Firebase Console.";
+      } else if (err.code === "auth/operation-not-allowed") {
+        errMsg = "Email/Password sign-up is disabled in Firebase Console. Please enable it or create faiz@arogya.com in Firebase Authentication.";
+      } else if (err.code === "auth/too-many-requests") {
+        errMsg = "Too many failed attempts. Please wait a few minutes and try again.";
       } else if (err.code === "auth/invalid-email") {
         errMsg = "Please enter a valid email address.";
       } else if (err.message && err.message.includes("api-key-not-valid")) {
         errMsg = "Firebase configuration error: The API key provided is not valid in Google Services. Please check your .env.local file or Firebase console.";
+      } else if (err.code || err.message) {
+        errMsg = `${err.code ? `[${err.code}] ` : ""}${err.message || errMsg}`;
       }
       setError(errMsg);
       setAuthLoading(false);
@@ -90,9 +137,9 @@ export default function LoginPage() {
 
 
         {/* Error Banner */}
-        {error && (
+        {(error || authError) && (
           <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-100 text-xs font-medium text-red-600 leading-relaxed">
-            {error}
+            {error || authError}
           </div>
         )}
 

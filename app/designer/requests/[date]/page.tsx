@@ -64,7 +64,7 @@ function formatTime12(time24: string): string {
 }
 
 function RequestDetailsContent() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const router = useRouter();
   const { date } = useParams();
   const dateString = date as string;
@@ -93,6 +93,9 @@ function RequestDetailsContent() {
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewContainerWidth, setPreviewContainerWidth] = useState<number>(450);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const v2PreviewRef = useRef<HTMLDivElement | null>(null);
+  const [v2PreviewHeight, setV2PreviewHeight] = useState<number>(1300);
+  const [posterLayout, setPosterLayout] = useState<"v1" | "v2">("v2");
 
   useEffect(() => {
     if (!showPreviewModal) return;
@@ -107,18 +110,36 @@ function RequestDetailsContent() {
     updateWidth();
     const timer = setTimeout(updateWidth, 50);
     window.addEventListener("resize", updateWidth);
+
+    let observer: ResizeObserver | null = null;
+    if (v2PreviewRef.current && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const h = entry.contentRect.height;
+          if (h > 0) {
+            setV2PreviewHeight(h + 88); // include 44px top + 44px bottom padding
+          }
+        }
+      });
+      observer.observe(v2PreviewRef.current);
+      if (v2PreviewRef.current.offsetHeight > 0) {
+        setV2PreviewHeight(v2PreviewRef.current.offsetHeight);
+      }
+    }
+
     return () => {
       clearTimeout(timer);
       window.removeEventListener("resize", updateWidth);
+      if (observer) observer.disconnect();
     };
-  }, [showPreviewModal]);
+  }, [showPreviewModal, posterLayout, scheduleItems, showPhysiotherapy]);
   const [validationErrors, setValidationErrors] = useState<{ type: string; id: string; name: string; field: string; path: string }[]>([]);
   const [showValidationModal, setShowValidationModal] = useState(false);
 
   // Copy Feedback State
   const [copiedFields, setCopiedFields] = useState<{ [key: string]: boolean }>({});
 
-  // Date Positioning States
+  // Date Positioning & Layout States
   const [datePositionX, setDatePositionX] = useState<number>(80);
   const [datePositionY, setDatePositionY] = useState<number>(80);
   const [isSavingPosition, setIsSavingPosition] = useState<boolean>(false);
@@ -177,11 +198,12 @@ function RequestDetailsContent() {
       setDepartments(deptsData);
       setDoctors(docsData);
 
-      // Load date position settings
+      // Load date position and layout settings (user-specific posterLayout takes precedence)
       try {
         const settings = await fetchPosterSettings();
         setDatePositionX(settings.datePositionX);
         setDatePositionY(settings.datePositionY);
+        setPosterLayout(profile?.posterLayout || settings.posterLayout);
       } catch (settingsErr) {
         console.error("Failed to load poster settings", settingsErr);
       }
@@ -1002,6 +1024,7 @@ function RequestDetailsContent() {
           showPhysiotherapy,
           datePositionX,
           datePositionY,
+          posterLayout,
           items: joinedItems.map((i) => ({
             id: i.id,
             doctorId: i.doctorId,
@@ -2149,7 +2172,8 @@ function RequestDetailsContent() {
         const baseWidth = previewContainerWidth > 0 ? previewContainerWidth : 450;
         const currentScale = (baseWidth / 1200) * previewZoom;
         const scaledWidth = 1200 * currentScale;
-        const scaledHeight = posterHeight * currentScale;
+        const activeBaseHeight = posterLayout === "v2" ? v2PreviewHeight : posterHeight;
+        const scaledHeight = activeBaseHeight * currentScale;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
@@ -2181,6 +2205,18 @@ function RequestDetailsContent() {
                   src: url('/fonts/mvm-athira/MVMAthira-Normal.ttf') format('truetype');
                 }
                 @font-face {
+                  font-family: 'MVMSankara-Bold';
+                  src: url('/fonts/mvm-sankara/MVMSankara-Bold.ttf') format('truetype');
+                }
+                @font-face {
+                  font-family: 'MVMSankara-Normal';
+                  src: url('/fonts/mvm-sankara/MVMSankara-Normal.ttf') format('truetype');
+                }
+                @font-face {
+                  font-family: 'BaseNeueTrial-SemiBold';
+                  src: url('/fonts/base-neue-trial/BaseNeueTrial-SemiBold.ttf') format('truetype');
+                }
+                @font-face {
                   font-family: 'Gobold-Uplow';
                   src: url('/fonts/gobold/Gobold-Uplow.otf') format('opentype');
                 }
@@ -2198,32 +2234,338 @@ function RequestDetailsContent() {
                 }
               `}</style>
                 <div
-                  className="transition-transform duration-200 origin-top md:origin-center shadow-2xl relative bg-[#F3EFE9] overflow-hidden rounded-lg shrink-0 my-0 md:my-auto"
+                  className={`transition-transform duration-200 origin-top md:origin-center shadow-2xl relative overflow-hidden rounded-lg shrink-0 my-0 md:my-auto ${
+                    posterLayout === "v2" ? "bg-white" : "bg-[#F3EFE9]"
+                  }`}
                   style={{
                     width: `${scaledWidth}px`,
                     height: `${scaledHeight}px`,
                   }}
                 >
-                  {/* Scale base 1200x(posterHeight) layout down using currentScale factor */}
-                  <div
-                    className="absolute top-0 left-0 bg-[#F3EFE9]"
-                    style={{
-                      width: "1200px",
-                      height: `${posterHeight}px`,
-                      transform: `scale(${currentScale})`,
-                      transformOrigin: "top left",
-                      backgroundImage: "url('/Header 2.png')",
-                      backgroundSize: "100% auto",
-                      backgroundPosition: "top center",
-                      backgroundRepeat: "no-repeat",
-                      fontFamily: "'Gilmer-Regular', sans-serif",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      padding: "240px 35px 45px 35px",
-                      position: "relative",
-                    }}
-                  >
+                  {posterLayout === "v2" ? (
+                    /* V2 Poster Live Preview (dynamic height with 50px gaps) */
+                    <div
+                      ref={v2PreviewRef}
+                      className="absolute top-0 left-0 bg-white flex flex-col"
+                      style={{
+                        width: "1200px",
+                        gap: "50px",
+                        transform: `scale(${currentScale})`,
+                        transformOrigin: "top left",
+                        backgroundImage: "url('/Background-V2.png')",
+                        backgroundSize: "cover",
+                        backgroundPosition: "center top",
+                        backgroundRepeat: "no-repeat",
+                        fontFamily: "'Gilmer-Regular', sans-serif",
+                        paddingTop: "44px",
+                        paddingBottom: "44px",
+                      }}
+                    >
+                      {/* Header-V2 with centered Malayalam date in dark pill */}
+                      <div className="relative w-full shrink-0">
+                        <img src="/Header-V2.png" alt="Header Banner" className="w-full h-auto block" />
+                        <div
+                          className="absolute flex items-center justify-center text-white pointer-events-none"
+                          style={{
+                            left: `calc(34.5% - ${datePositionX - 80}px)`,
+                            width: "35.5%",
+                            top: `calc(79% + ${datePositionY - 80}px)`,
+                            transform: "translateY(-50%)",
+                            fontFamily: "'MVMAthira-Bold', sans-serif",
+                            fontSize: "38px",
+                            lineHeight: 1,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <span style={{ transform: "translateY(-5px)", display: "inline-block" }}>
+                            {mvmDate}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Middle Schedule Table + Physiotherapy */}
+                      <div className="flex flex-col" style={{ padding: "0 55px" }}>
+                        {(() => {
+                          const v2Groups: { [key: string]: any[] } = {};
+                          let physioRow: { name: string; item: any } | null = null;
+                          joinedItems.forEach((item) => {
+                            const deptName = item.departmentNameMalayalamMVM || item.departmentNameEnglish || "Other";
+                            const isPhys =
+                              item.itemType === "fixed_service" ||
+                              item.departmentId === "dept_physiotherapy" ||
+                              deptName === "^nkntbmsXdm]n & dnlm_nentäj³" ||
+                              deptName === "^nkntbmsXdm¸n & dolm_nentäj³" ||
+                              deptName === "^nknbmt¯d¸n & dolm_nentej³" ||
+                              deptName === "^nknbmtXncm_n & dnhm_nentedj³" ||
+                              deptName.toLowerCase().includes("physiotherapy");
+                            if (isPhys) {
+                              if (showPhysiotherapy !== false && !physioRow) {
+                                physioRow = { name: deptName, item };
+                              }
+                              return;
+                            }
+                            if (!v2Groups[deptName]) v2Groups[deptName] = [];
+                            v2Groups[deptName].push(item);
+                          });
+
+                          const v2DeptKeys = Object.keys(v2Groups);
+                          const v2DeptSize = 40;
+                          const v2DocSize = 50;
+                          const v2QualSize = 24;
+                          const v2TimeSize = 27;
+                          const v2PadY = 18;
+
+                          return (
+                            <>
+                              <div className="relative w-full">
+                                {/* Continuous vertical divider lines */}
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    left: "230px",
+                                    top: 0,
+                                    bottom: 0,
+                                    width: "1.5px",
+                                    backgroundColor: "rgba(53, 62, 74, 0.35)",
+                                    zIndex: 2,
+                                  }}
+                                />
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    right: "295px",
+                                    top: 0,
+                                    bottom: 0,
+                                    width: "1.5px",
+                                    backgroundColor: "rgba(53, 62, 74, 0.35)",
+                                    zIndex: 2,
+                                  }}
+                                />
+
+                                {v2DeptKeys.map((deptName, deptIdx) => {
+                                  const deptItems = v2Groups[deptName];
+                                  const isAlt = deptIdx % 2 === 1;
+                                  return (
+                                    <div
+                                      key={deptName}
+                                      className="grid w-full relative"
+                                      style={{
+                                        gridTemplateColumns: "230px 1fr",
+                                        backgroundColor: isAlt ? "rgba(255, 255, 255, 0.62)" : "transparent",
+                                      }}
+                                    >
+                                      <div
+                                        className="flex items-center justify-start"
+                                        style={{ padding: `${v2PadY}px 22px ${v2PadY}px 14px` }}
+                                      >
+                                        <span
+                                          style={{
+                                            fontFamily: "'MVMSankara-Bold', 'MVMAthira-Bold', sans-serif",
+                                            color: "#01A9B1",
+                                            fontSize: `${v2DeptSize}px`,
+                                            lineHeight: 0.95,
+                                            wordBreak: "keep-all",
+                                            overflowWrap: "break-word",
+                                            transform: "translateY(-5px)",
+                                            display: "inline-block",
+                                          }}
+                                        >
+                                          {deptName}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex flex-col w-full">
+                                        {deptItems.map((item) => {
+                                          let docName =
+                                            item.doctorNameMalayalamMVM ||
+                                            item.doctorNameEnglish ||
+                                            item.doctorNameMalayalamUnicode ||
+                                            "[Missing Name]";
+                                          let qual = (item.doctorQualificationEnglish || "").trim();
+                                          if (qual === "-" || qual === "—" || qual.toLowerCase() === "nil" || qual.toLowerCase() === "none") {
+                                            qual = "";
+                                          }
+                                          const isGeneralOp =
+                                            item.departmentId === "dept_general_op" ||
+                                            (deptName &&
+                                              ((deptName.includes("PÈW¬") && deptName.includes("OP")) ||
+                                                (deptName.includes("ജനറൽ") && (deptName.includes("ഒ.പി") || deptName.includes("ഒ പി") || deptName.includes("OP"))) ||
+                                                (deptName.toLowerCase().includes("general") && deptName.toLowerCase().includes("op"))));
+                                          if (docName === "RMO" || (isGeneralOp && (docName === "[Missing Name]" || !docName))) {
+                                            docName = "RMO";
+                                            qual = "";
+                                          }
+                                          const cleanName = (name: string) => name.toLowerCase().replace(/^(dr|tum)\.?\s*/, "").trim();
+                                          const isEnglish =
+                                            docName === "RMO" ||
+                                            docName.startsWith("Dr.") ||
+                                            (item.doctorNameEnglish && cleanName(docName) === cleanName(item.doctorNameEnglish));
+                                          const timeStr = `${formatTime12(item.startTime)} - ${formatTime12(item.endTime)}`;
+
+                                          return (
+                                            <div
+                                              key={item.id}
+                                              className="grid items-center relative"
+                                              style={{ gridTemplateColumns: "1fr 295px" }}
+                                            >
+                                              <span
+                                                style={{
+                                                  position: "absolute",
+                                                  left: "-4.25px",
+                                                  top: "50%",
+                                                  transform: "translateY(-50%)",
+                                                  width: "10px",
+                                                  height: "10px",
+                                                  borderRadius: "50%",
+                                                  backgroundColor: "#01A9B1",
+                                                  zIndex: 3,
+                                                }}
+                                              />
+                                              <span
+                                                style={{
+                                                  position: "absolute",
+                                                  right: "290.75px",
+                                                  top: "50%",
+                                                  transform: "translateY(-50%)",
+                                                  width: "10px",
+                                                  height: "10px",
+                                                  borderRadius: "50%",
+                                                  backgroundColor: "#01A9B1",
+                                                  zIndex: 3,
+                                                }}
+                                              />
+                                              <div
+                                                className="flex flex-col justify-center"
+                                                style={{ padding: `${v2PadY}px 24px ${v2PadY}px 38px` }}
+                                              >
+                                                <div
+                                                  style={{
+                                                    fontFamily: isEnglish ? "'Muller', sans-serif" : "'MLKVShaji-Bold', sans-serif",
+                                                    fontWeight: isEnglish ? 600 : "bold",
+                                                    fontSize: isEnglish ? "44px" : `${v2DocSize}px`,
+                                                    color: "#0D0E3C",
+                                                    lineHeight: 1.0,
+                                                    transform: "translateY(-4px)",
+                                                  }}
+                                                >
+                                                  {docName}
+                                                </div>
+                                                {qual && (
+                                                  <div
+                                                    style={{
+                                                      fontFamily: "'Gilmer-Medium', sans-serif",
+                                                      color: "rgba(53, 62, 74, 0.72)",
+                                                      marginTop: "5px",
+                                                      lineHeight: 1.05,
+                                                      fontSize: `${v2QualSize}px`,
+                                                      wordBreak: "break-word",
+                                                    }}
+                                                  >
+                                                    {qual}
+                                                  </div>
+                                                )}
+                                              </div>
+                                              <div
+                                                className="flex items-center justify-start"
+                                                style={{ padding: `${v2PadY}px 10px ${v2PadY}px 34px` }}
+                                              >
+                                                <span
+                                                  style={{
+                                                    fontFamily: "'BaseNeueTrial-SemiBold', sans-serif",
+                                                    color: "#1e1e1e",
+                                                    fontSize: `${v2TimeSize}px`,
+                                                    lineHeight: 1,
+                                                    whiteSpace: "nowrap",
+                                                  }}
+                                                >
+                                                  {timeStr}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {physioRow && (() => {
+                                const pRow = physioRow as { name: string; item: any };
+                                const pStart = pRow.item?.startTime || "09:00";
+                                const pEnd = pRow.item?.endTime === "17:00" ? "17:00" : pRow.item?.endTime || "17:00";
+                                const pTime = `${formatTime12(pStart)} - ${formatTime12(pEnd)}`;
+                                return (
+                                  <div
+                                    className="w-full flex items-center justify-between gap-[20px]"
+                                    style={{
+                                      marginTop: "28px",
+                                      background: "rgba(255, 255, 255, 0.78)",
+                                      border: "1.5px solid rgba(53, 62, 74, 0.45)",
+                                      borderRadius: "22px",
+                                      padding: "14px 18px 14px 36px",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontFamily: "'MVMSankara-Bold', 'MVMAthira-Bold', sans-serif",
+                                        color: "#01A9B1",
+                                        fontSize: "42px",
+                                        lineHeight: 1.0,
+                                        transform: "translateY(-5px)",
+                                      }}
+                                    >
+                                      {pRow.name}
+                                    </div>
+                                    <div
+                                      style={{
+                                        backgroundColor: "#01A9B1",
+                                        color: "#FFFFFF",
+                                        borderRadius: "16px",
+                                        padding: "16px 32px",
+                                        fontFamily: "'BaseNeueTrial-SemiBold', sans-serif",
+                                        fontSize: "33px",
+                                        lineHeight: 1,
+                                        whiteSpace: "nowrap",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {pTime}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </>
+                          );
+                        })()}
+                      </div>
+
+                      {/* Footer-V2 */}
+                      <div style={{ padding: "0 55px" }} className="shrink-0">
+                        <img src="/Footer-V2.png" alt="Footer Banner" className="w-full h-auto block" />
+                      </div>
+                    </div>
+                  ) : (
+                    /* V1 Poster Live Preview (preserved for superadmin selection) */
+                    <div
+                      className="absolute top-0 left-0 bg-[#F3EFE9]"
+                      style={{
+                        width: "1200px",
+                        height: `${posterHeight}px`,
+                        transform: `scale(${currentScale})`,
+                        transformOrigin: "top left",
+                        backgroundImage: "url('/Header 2.png')",
+                        backgroundSize: "100% auto",
+                        backgroundPosition: "top center",
+                        backgroundRepeat: "no-repeat",
+                        fontFamily: "'Gilmer-Regular', sans-serif",
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        padding: "240px 35px 45px 35px",
+                        position: "relative",
+                      }}
+                    >
                     {/* Date overlay absolute positioned */}
                     <div
                       className="absolute flex flex-col justify-center text-white"
@@ -2427,6 +2769,7 @@ function RequestDetailsContent() {
                       <img src="/footer.png" className="w-full h-full object-fill" alt="Footer" />
                     </div>
                   </div>
+                  )}
                 </div>
               </div>
 

@@ -15,7 +15,9 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
       if (!user) {
         router.push("/login");
       } else if (profile && profile.role !== "staff") {
-        if (profile.role === "designer") {
+        if (profile.role === "superadmin") {
+          router.push("/superadmin");
+        } else if (profile.role === "designer") {
           router.push("/designer");
         } else {
           router.push("/login");

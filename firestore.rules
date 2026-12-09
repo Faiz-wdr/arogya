@@ -19,7 +19,14 @@ service cloud.firestore {
 
     // Designer acts as both administrator and designer in Phase 2
     function isDesigner() {
-      return isAuthenticated() && getUserData().role == 'designer';
+      return isAuthenticated() && (getUserData().role == 'designer' || isSuperAdmin());
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.email == 'faiz@arogya.com' ||
+        getUserData().role == 'superadmin'
+      );
     }
 
     function isActive() {

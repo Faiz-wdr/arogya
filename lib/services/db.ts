@@ -14,7 +14,30 @@ import {
   arrayUnion,
   deleteDoc,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, firebaseConfig } from "@/lib/firebase";
+import { initializeApp, deleteApp } from "firebase/app";
+import { getAuth, createUserWithEmailAndPassword, signOut as firebaseSignOut } from "firebase/auth";
+
+let currentTenantId = "arogya";
+
+export function setCurrentTenantId(tenantId?: string) {
+  currentTenantId = tenantId && tenantId.trim() ? tenantId : "arogya";
+}
+
+export function getCurrentTenantId(): string {
+  return currentTenantId;
+}
+
+function getPosterRequestDocId(dateString: string): string {
+  return currentTenantId === "arogya" ? dateString : `${currentTenantId}_${dateString}`;
+}
+
+function matchesTenant(data: any): boolean {
+  if (currentTenantId === "arogya") {
+    return !data?.tenantId || data.tenantId === "arogya";
+  }
+  return data?.tenantId === currentTenantId;
+}
 
 export interface Department {
   id: string;
@@ -98,8 +121,11 @@ export interface StaffUserProfile {
   uid: string;
   name: string;
   email: string;
-  role: "staff" | "designer";
+  role: "staff" | "designer" | "superadmin";
   isActive: boolean;
+  isDeleted?: boolean;
+  tenantId?: string;
+  posterLayout?: "v1" | "v2";
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -111,10 +137,12 @@ export async function fetchActiveDepartments(): Promise<Department[]> {
     where("isActive", "==", true)
   );
   const querySnapshot = await getDocs(q);
-  const depts = querySnapshot.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  })) as Department[];
+  const depts = querySnapshot.docs
+    .filter((docSnap) => matchesTenant(docSnap.data()))
+    .map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    })) as Department[];
 
   // Sort in memory to avoid requiring a composite Firestore index
   return depts.sort((a, b) => a.displayOrder - b.displayOrder);
@@ -126,10 +154,12 @@ export async function fetchAllDepartments(): Promise<Department[]> {
     collection(db, "departments")
   );
   const querySnapshot = await getDocs(q);
-  const depts = querySnapshot.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  })) as Department[];
+  const depts = querySnapshot.docs
+    .filter((docSnap) => matchesTenant(docSnap.data()))
+    .map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    })) as Department[];
 
   // Sort in memory to avoid requiring a composite Firestore index
   return depts.sort((a, b) => a.displayOrder - b.displayOrder);
@@ -149,10 +179,12 @@ export async function fetchActiveDoctors(departmentId?: string): Promise<Doctor[
     );
   }
   const querySnapshot = await getDocs(q);
-  return querySnapshot.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  })) as Doctor[];
+  return querySnapshot.docs
+    .filter((docSnap) => matchesTenant(docSnap.data()))
+    .map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    })) as Doctor[];
 }
 
 // 4. Fetch all doctors (Designer Portal)
@@ -165,10 +197,12 @@ export async function fetchAllDoctors(departmentId?: string): Promise<Doctor[]> 
     );
   }
   const querySnapshot = await getDocs(q);
-  return querySnapshot.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  })) as Doctor[];
+  return querySnapshot.docs
+    .filter((docSnap) => matchesTenant(docSnap.data()))
+    .map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    })) as Doctor[];
 }
 
 // 5. Save/Update department
@@ -176,7 +210,7 @@ export async function saveDepartment(
   id: string,
   data: Partial<Omit<Department, "id" | "createdAt" | "updatedAt">>
 ): Promise<string> {
-  const finalId = id || `dept_${Date.now()}`;
+  const finalId = id || `dept_${currentTenantId}_${Date.now()}`;
   const docRef = doc(db, "departments", finalId);
   const docSnap = await getDoc(docRef);
   const isExisting = docSnap.exists();
@@ -187,6 +221,7 @@ export async function saveDepartment(
   const order = typeof data.displayOrder === "number" && !isNaN(data.displayOrder) ? data.displayOrder : 99;
 
   await setDoc(docRef, {
+    tenantId: currentTenantId,
     nameEnglish: nameEng,
     nameMalayalamUnicode: nameMal,
     nameMalayalamMVM: nameMVM,
@@ -205,7 +240,7 @@ export async function saveDoctor(
   id: string,
   data: Partial<Omit<Doctor, "id" | "createdAt" | "updatedAt">>
 ): Promise<string> {
-  const finalId = id || `doc_${Date.now()}`;
+  const finalId = id || `doc_${currentTenantId}_${Date.now()}`;
   const docRef = doc(db, "doctors", finalId);
   const docSnap = await getDoc(docRef);
   const isExisting = docSnap.exists();
@@ -218,6 +253,7 @@ export async function saveDoctor(
   const qualMVM = (data.qualificationMalayalamMVM || "").trim();
 
   await setDoc(docRef, {
+    tenantId: currentTenantId,
     departmentId: data.departmentId || "",
     nameEnglish: nameEng,
     nameMalayalamUnicode: nameMal,
@@ -255,10 +291,11 @@ export async function checkDepartmentNameDuplicate(
     where("nameEnglish", "==", nameEnglish.trim())
   );
   const querySnapshot = await getDocs(q);
-  if (querySnapshot.empty) return false;
+  const tenantDocs = querySnapshot.docs.filter((d) => matchesTenant(d.data()));
+  if (tenantDocs.length === 0) return false;
 
   if (excludeId) {
-    return querySnapshot.docs.some((doc) => doc.id !== excludeId);
+    return tenantDocs.some((doc) => doc.id !== excludeId);
   }
   return true;
 }
@@ -291,7 +328,8 @@ export async function updateUserActiveStatus(userId: string, isActive: boolean):
 export async function fetchPosterRequestWithItems(
   dateString: string
 ): Promise<PosterRequest | null> {
-  const docRef = doc(db, "posterRequests", dateString);
+  const docId = getPosterRequestDocId(dateString);
+  const docRef = doc(db, "posterRequests", docId);
   const docSnap = await getDoc(docRef);
 
   if (!docSnap.exists()) {
@@ -303,7 +341,7 @@ export async function fetchPosterRequestWithItems(
   // Fetch subcollection scheduleItems
   const itemsSnap = await getDocs(
     query(
-      collection(db, "posterRequests", dateString, "scheduleItems"),
+      collection(db, "posterRequests", docId, "scheduleItems"),
       orderBy("displayOrder", "asc")
     )
   );
@@ -330,13 +368,15 @@ export async function savePosterRequest(
   customDateString?: string
 ): Promise<void> {
   const batch = writeBatch(db);
-  const requestRef = doc(db, "posterRequests", dateString);
+  const docId = getPosterRequestDocId(dateString);
+  const requestRef = doc(db, "posterRequests", docId);
 
   // Check if request already exists to retain its createdAt
   const requestSnap = await getDoc(requestRef);
   const isExisting = requestSnap.exists();
 
   batch.set(requestRef, {
+    tenantId: currentTenantId,
     date: dateString,
     status,
     createdBy: userId,
@@ -351,7 +391,7 @@ export async function savePosterRequest(
   // Delete all existing schedule items first to perform a clean overwrite
   if (isExisting) {
     const existingItemsSnap = await getDocs(
-      collection(db, "posterRequests", dateString, "scheduleItems")
+      collection(db, "posterRequests", docId, "scheduleItems")
     );
     existingItemsSnap.docs.forEach((itemDoc) => {
       batch.delete(itemDoc.ref);
@@ -360,7 +400,7 @@ export async function savePosterRequest(
 
   // Insert new schedule items
   scheduleItems.forEach((item, index) => {
-    const itemRef = doc(collection(db, "posterRequests", dateString, "scheduleItems"));
+    const itemRef = doc(collection(db, "posterRequests", docId, "scheduleItems"));
     batch.set(itemRef, {
       ...item,
       displayOrder: index, // maintain current reordered position
@@ -393,7 +433,9 @@ export async function fetchPosterRequestsHistory(): Promise<Omit<PosterRequest, 
     orderBy("date", "desc")
   );
   const querySnapshot = await getDocs(q);
-  const allRequests = querySnapshot.docs.map((doc) => doc.data()) as Omit<PosterRequest, "scheduleItems">[];
+  const allRequests = querySnapshot.docs
+    .filter((d) => matchesTenant(d.data()))
+    .map((doc) => doc.data()) as Omit<PosterRequest, "scheduleItems">[];
 
   const toDeleteDates = new Set<string>();
   const activeRequests: Omit<PosterRequest, "scheduleItems">[] = [];
@@ -430,7 +472,9 @@ export async function fetchAllPosterRequests(): Promise<Omit<PosterRequest, "sch
     orderBy("date", "desc")
   );
   const querySnapshot = await getDocs(q);
-  const rawRequests = querySnapshot.docs.map((doc) => doc.data()) as Omit<PosterRequest, "scheduleItems">[];
+  const rawRequests = querySnapshot.docs
+    .filter((d) => matchesTenant(d.data()))
+    .map((doc) => doc.data()) as Omit<PosterRequest, "scheduleItems">[];
 
   // 1. Identify requests to delete:
   // - Any request older than 7 days (> 7 days from today)
@@ -488,7 +532,7 @@ export async function updatePosterRequestStatus(
   dateString: string,
   status: "draft" | "submitted" | "processing" | "completed"
 ): Promise<void> {
-  const docRef = doc(db, "posterRequests", dateString);
+  const docRef = doc(db, "posterRequests", getPosterRequestDocId(dateString));
   await updateDoc(docRef, {
     status,
     updatedAt: serverTimestamp(),
@@ -498,11 +542,12 @@ export async function updatePosterRequestStatus(
 // Delete a poster request and its subcollection scheduleItems
 export async function deletePosterRequest(dateString: string): Promise<void> {
   const batch = writeBatch(db);
-  const requestRef = doc(db, "posterRequests", dateString);
+  const docId = getPosterRequestDocId(dateString);
+  const requestRef = doc(db, "posterRequests", docId);
 
   // Delete all subcollection schedule items
   const itemsSnap = await getDocs(
-    collection(db, "posterRequests", dateString, "scheduleItems")
+    collection(db, "posterRequests", docId, "scheduleItems")
   );
   itemsSnap.docs.forEach((itemDoc) => {
     batch.delete(itemDoc.ref);
@@ -522,7 +567,7 @@ export async function saveGeneratedPosterMetadata(
   version: number,
   generatedByUid: string
 ): Promise<void> {
-  const docRef = doc(db, "posterRequests", dateString);
+  const docRef = doc(db, "posterRequests", getPosterRequestDocId(dateString));
   await updateDoc(docRef, {
     generatedPoster: {
       storagePath,
@@ -792,41 +837,139 @@ export async function seedDatabase(): Promise<boolean> {
   }
 }
 
-// 15. Clear all doctors and departments from the database
+// 15. Clear all doctors and departments from the database (scoped to active tenant)
 export async function clearDoctorsAndDepartments(): Promise<void> {
   const batch = writeBatch(db);
 
   const docsSnapshot = await getDocs(collection(db, "doctors"));
   docsSnapshot.docs.forEach((d) => {
-    batch.delete(d.ref);
+    if (matchesTenant(d.data())) {
+      batch.delete(d.ref);
+    }
   });
 
   const deptsSnapshot = await getDocs(collection(db, "departments"));
   deptsSnapshot.docs.forEach((d) => {
-    batch.delete(d.ref);
+    if (matchesTenant(d.data())) {
+      batch.delete(d.ref);
+    }
   });
 
   await batch.commit();
 }
 
-// 16. Save date position settings for the poster template
-export async function savePosterSettings(settings: { datePositionX: number, datePositionY: number }): Promise<void> {
-  const docRef = doc(db, "settings", "poster");
+// 16. Save date position and layout settings for the poster template
+export async function savePosterSettings(settings: { datePositionX?: number, datePositionY?: number, posterLayout?: "v1" | "v2" }): Promise<void> {
+  const settingsId = currentTenantId === "arogya" ? "poster" : `poster_${currentTenantId}`;
+  const docRef = doc(db, "settings", settingsId);
   await setDoc(docRef, settings, { merge: true });
 }
 
-// 17. Fetch date position settings for the poster template
-export async function fetchPosterSettings(): Promise<{ datePositionX: number, datePositionY: number }> {
-  const docRef = doc(db, "settings", "poster");
+// 17. Fetch date position and layout settings for the poster template
+export async function fetchPosterSettings(): Promise<{ datePositionX: number, datePositionY: number, posterLayout: "v1" | "v2" }> {
+  const settingsId = currentTenantId === "arogya" ? "poster" : `poster_${currentTenantId}`;
+  const docRef = doc(db, "settings", settingsId);
   const snap = await getDoc(docRef);
   if (snap.exists()) {
     const data = snap.data();
     return {
       datePositionX: typeof data.datePositionX === "number" ? data.datePositionX : 80,
       datePositionY: typeof data.datePositionY === "number" ? data.datePositionY : 80,
+      posterLayout: data.posterLayout === "v1" ? "v1" : "v2",
     };
   }
-  return { datePositionX: 80, datePositionY: 80 };
+  return { datePositionX: 80, datePositionY: 80, posterLayout: "v2" };
+}
+
+// --- SUPER ADMIN USER MANAGEMENT ---
+
+export async function fetchAllUsers(): Promise<StaffUserProfile[]> {
+  const q = query(collection(db, "users"));
+  const snap = await getDocs(q);
+  const list = snap.docs
+    .map((d) => ({
+      uid: d.id,
+      ...d.data(),
+    }))
+    .filter((u: any) => !u.isDeleted) as StaffUserProfile[];
+  return list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+}
+
+export async function updateUserAccess(uid: string, isActive: boolean): Promise<void> {
+  const docRef = doc(db, "users", uid);
+  await updateDoc(docRef, {
+    isActive,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateUserPosterLayout(uid: string, posterLayout: "v1" | "v2"): Promise<void> {
+  const docRef = doc(db, "users", uid);
+  await updateDoc(docRef, {
+    posterLayout,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function createHospitalUser(params: {
+  name: string;
+  email: string;
+  password: string;
+  role: "designer" | "staff";
+  posterLayout: "v1" | "v2";
+}): Promise<string> {
+  const appName = `SecondaryUserCreator_${Date.now()}`;
+  const secondaryApp = initializeApp(firebaseConfig, appName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      params.email.trim(),
+      params.password
+    );
+    const newUid = cred.user.uid;
+    await setDoc(doc(db, "users", newUid), {
+      uid: newUid,
+      name: params.name.trim(),
+      email: params.email.trim().toLowerCase(),
+      role: params.role,
+      isActive: true,
+      tenantId: newUid, // Isolated workspace: starts with 0 doctors and 0 departments
+      posterLayout: params.posterLayout,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await firebaseSignOut(secondaryAuth);
+    return newUid;
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+}
+
+export async function deleteHospitalUser(uid: string): Promise<void> {
+  // Mark user profile deleted so they cannot re-auto-provision on next login
+  await setDoc(
+    doc(db, "users", uid),
+    {
+      isDeleted: true,
+      isActive: false,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  // Also clean up any isolated tenant data belonging to this user
+  const batch = writeBatch(db);
+  const docsSnap = await getDocs(query(collection(db, "doctors"), where("tenantId", "==", uid)));
+  docsSnap.docs.forEach((d) => batch.delete(d.ref));
+
+  const deptsSnap = await getDocs(query(collection(db, "departments"), where("tenantId", "==", uid)));
+  deptsSnap.docs.forEach((d) => batch.delete(d.ref));
+
+  const reqsSnap = await getDocs(query(collection(db, "posterRequests"), where("tenantId", "==", uid)));
+  reqsSnap.docs.forEach((d) => batch.delete(d.ref));
+
+  await batch.commit();
 }
 
 

@@ -10,21 +10,534 @@ function formatTime12(time24: string): string {
   return `${hour12}:${minStr} ${ampm}`;
 }
 
+export interface PosterFonts {
+  shajiBold: string;
+  shajiNormal: string;
+  athiraBold: string;
+  athiraNormal: string;
+  gilmerRegular: string;
+  gilmerBold: string;
+  gilmerMedium: string;
+  goboldUplow: string;
+  baseNeueSemiBold?: string;
+  sankaraBold?: string;
+  sankaraNormal?: string;
+}
+
+export interface PosterV2Assets {
+  headerBase64: string;
+  footerBase64: string;
+  backgroundBase64: string;
+}
+
+function isPhysiotherapyDept(deptName: string, item?: any): boolean {
+  if (item?.itemType === "fixed_service") return true;
+  if (item?.departmentId === "dept_physiotherapy") return true;
+  if (!deptName) return false;
+  return (
+    deptName === "^nkntbmsXdm]n & dnlm_nentäj³" ||
+    deptName === "^nkntbmsXdm¸n & dolm_nentäj³" ||
+    deptName === "^nknbmt¯d¸n & dolm_nentej³" ||
+    deptName === "^nknbmtXncm_n & dnhm_nentedj³" ||
+    deptName.toLowerCase().includes("physiotherapy")
+  );
+}
+
+function isGeneralOpDept(deptName: string, item: any): boolean {
+  return (
+    item.departmentId === "dept_general_op" ||
+    Boolean(
+      deptName &&
+        ((deptName.includes("PÈW¬") && deptName.includes("OP")) ||
+          (deptName.includes("ജനറൽ") &&
+            (deptName.includes("ഒ.പി") || deptName.includes("ഒ പി") || deptName.includes("OP"))) ||
+          (deptName.toLowerCase().includes("general") && deptName.toLowerCase().includes("op")))
+    ) ||
+    Boolean(
+      item.departmentNameEnglish &&
+        item.departmentNameEnglish.toLowerCase().includes("general") &&
+        item.departmentNameEnglish.toLowerCase().includes("op")
+    ) ||
+    Boolean(
+      item.departmentNameMalayalamUnicode &&
+        item.departmentNameMalayalamUnicode.includes("ജനറൽ") &&
+        (item.departmentNameMalayalamUnicode.includes("ഒ.പി") ||
+          item.departmentNameMalayalamUnicode.includes("ഒ പി") ||
+          item.departmentNameMalayalamUnicode.includes("OP"))
+    )
+  );
+}
+
 export function generatePosterHtml(
   dateString: string,
   items: any[],
   headerBase64: string,
   footerBase64: string,
-  fonts: {
-    shajiBold: string;
-    shajiNormal: string;
-    athiraBold: string;
-    athiraNormal: string;
-    gilmerRegular: string;
-    gilmerBold: string;
-    gilmerMedium: string;
-    goboldUplow: string;
-  },
+  fonts: PosterFonts,
+  showPhysiotherapy?: boolean,
+  datePositionX?: number,  // distance from LEFT edge (px, out of 1200)
+  datePositionY?: number,  // distance from TOP edge (px, out of 1600)
+  posterLayout: "v1" | "v2" = "v2",
+  v2Assets?: PosterV2Assets
+): string {
+  if (posterLayout === "v2" && v2Assets) {
+    return generatePosterHtmlV2(
+      dateString,
+      items,
+      v2Assets,
+      fonts,
+      showPhysiotherapy,
+      datePositionX,
+      datePositionY
+    );
+  }
+  return generatePosterHtmlV1(
+    dateString,
+    items,
+    headerBase64,
+    footerBase64,
+    fonts,
+    showPhysiotherapy,
+    datePositionX,
+    datePositionY
+  );
+}
+
+function generatePosterHtmlV2(
+  dateString: string,
+  items: any[],
+  assets: PosterV2Assets,
+  fonts: PosterFonts,
+  showPhysiotherapy?: boolean,
+  datePositionX: number = 80,
+  datePositionY: number = 80
+): string {
+  const mvmDate = getMalayalamMVMDateString(dateString);
+
+  // Separate normal doctor groups from physiotherapy fixed service
+  const groupedDepts: { [key: string]: any[] } = {};
+  let physioGroup: { name: string; item: any } | null = null;
+
+  items.forEach((item) => {
+    const deptName = item.departmentNameMalayalamMVM || item.departmentNameEnglish || "Other";
+    if (isPhysiotherapyDept(deptName, item)) {
+      if (showPhysiotherapy !== false && !physioGroup) {
+        physioGroup = { name: deptName, item };
+      }
+      return;
+    }
+    if (!groupedDepts[deptName]) {
+      groupedDepts[deptName] = [];
+    }
+    groupedDepts[deptName].push(item);
+  });
+
+  const departmentKeys = Object.keys(groupedDepts);
+
+  // Fixed font sizes & row padding (independent of row count)
+  const deptFontSize = 40;
+  const docFontSize = 50;
+  const qualFontSize = 24;
+  const timeFontSize = 27;
+  const rowPadY = 18;
+
+  const rowsHtml = departmentKeys
+    .map((deptName, deptIdx) => {
+      const deptItems = groupedDepts[deptName];
+      const isAlt = deptIdx % 2 === 1;
+
+      const docRowsHtml = deptItems
+        .map((item) => {
+          let docName =
+            item.doctorNameMalayalamMVM ||
+            item.doctorNameEnglish ||
+            item.doctorNameMalayalamUnicode ||
+            "[Missing Name]";
+          let qual = (item.doctorQualificationEnglish || "").trim();
+          if (
+            qual === "-" ||
+            qual === "—" ||
+            qual.toLowerCase() === "nil" ||
+            qual.toLowerCase() === "none"
+          ) {
+            qual = "";
+          }
+
+          const isGeneralOp = isGeneralOpDept(deptName, item);
+          if (docName === "RMO" || (isGeneralOp && (docName === "[Missing Name]" || !docName))) {
+            docName = "RMO";
+            qual = "";
+          }
+
+          const cleanName = (name: string) =>
+            name.toLowerCase().replace(/^(dr|tum)\.?\s*/, "").trim();
+          const isEnglish =
+            docName === "RMO" ||
+            docName.startsWith("Dr.") ||
+            (item.doctorNameEnglish && cleanName(docName) === cleanName(item.doctorNameEnglish));
+
+          const docStyle = isEnglish
+            ? `font-family: 'Muller', sans-serif; font-weight: 600; font-size: 44px;`
+            : `font-family: 'MLKVShaji-Bold', sans-serif; font-size: ${docFontSize}px;`;
+
+          const timeStr = `${formatTime12(item.startTime)} - ${formatTime12(item.endTime)}`;
+
+          return `
+            <div class="v2-doc-row">
+              <span class="v2-dot v2-dot-left"></span>
+              <span class="v2-dot v2-dot-right"></span>
+              <div class="v2-doc-cell" style="padding: ${rowPadY}px 24px ${rowPadY}px 38px;">
+                <div class="v2-doc-name" style="${docStyle}">${docName}</div>
+                ${qual ? `<div class="v2-doc-qual" style="font-size: ${qualFontSize}px;">${qual}</div>` : ""}
+              </div>
+              <div class="v2-time-cell" style="padding: ${rowPadY}px 10px ${rowPadY}px 34px;">
+                <span class="v2-time-text" style="font-size: ${timeFontSize}px;">${timeStr}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      return `
+        <div class="v2-dept-group ${isAlt ? "v2-dept-alt" : ""}">
+          <div class="v2-dept-cell" style="padding: ${rowPadY}px 22px ${rowPadY}px 14px;">
+            <span class="v2-dept-text" style="font-size: ${deptFontSize}px;">${deptName}</span>
+          </div>
+          <div class="v2-docs-col">
+            ${docRowsHtml}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  let physioHtml = "";
+  if (physioGroup) {
+    const pGroup = physioGroup as { name: string; item: any };
+    const startTime = pGroup.item?.startTime || "09:00";
+    const endTime =
+      pGroup.item?.endTime === "17:00" ? "17:00" : pGroup.item?.endTime || "17:00";
+    const physioTime = `${formatTime12(startTime)} - ${formatTime12(endTime)}`;
+    physioHtml = `
+      <div class="v2-physio-card">
+        <div class="v2-physio-name">${pGroup.name}</div>
+        <div class="v2-physio-time">${physioTime}</div>
+      </div>
+    `;
+  }
+
+  const bgDataUrl = `data:image/png;base64,${assets.backgroundBase64}`;
+  const headerDataUrl = `data:image/png;base64,${assets.headerBase64}`;
+  const footerDataUrl = `data:image/png;base64,${assets.footerBase64}`;
+
+  return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <title>Daily Doctor Availability Poster</title>
+      <style>
+        @import url('https://fonts.cdnfonts.com/css/muller');
+
+        @font-face {
+          font-family: 'MLKVShaji-Bold';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.shajiBold}') format('truetype');
+        }
+        @font-face {
+          font-family: 'MLKVShaji-Normal';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.shajiNormal}') format('truetype');
+        }
+        @font-face {
+          font-family: 'MVMAthira-Bold';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.athiraBold}') format('truetype');
+        }
+        @font-face {
+          font-family: 'MVMAthira-Normal';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.athiraNormal}') format('truetype');
+        }
+        @font-face {
+          font-family: 'MVMSankara-Bold';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.sankaraBold || fonts.athiraBold}') format('truetype');
+        }
+        @font-face {
+          font-family: 'MVMSankara-Normal';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.sankaraNormal || fonts.athiraNormal}') format('truetype');
+        }
+        @font-face {
+          font-family: 'BaseNeueTrial-SemiBold';
+          src: url('data:font/truetype;charset=utf-8;base64,${fonts.baseNeueSemiBold || fonts.goboldUplow}') format('truetype');
+        }
+        @font-face {
+          font-family: 'Gilmer-Regular';
+          src: url('data:font/opentype;charset=utf-8;base64,${fonts.gilmerRegular}') format('opentype');
+        }
+        @font-face {
+          font-family: 'Gilmer-Medium';
+          src: url('data:font/opentype;charset=utf-8;base64,${fonts.gilmerMedium}') format('opentype');
+        }
+
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+        }
+
+        body {
+          width: 1200px;
+          background-color: #FFFFFF;
+          background-image: url('${bgDataUrl}');
+          background-size: cover;
+          background-position: center top;
+          background-repeat: no-repeat;
+          font-family: 'Gilmer-Regular', sans-serif;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .v2-poster {
+          width: 1200px;
+          display: flex;
+          flex-direction: column;
+          gap: 50px;
+          padding-top: 44px;
+          padding-bottom: 44px;
+        }
+
+        .v2-header-wrap {
+          position: relative;
+          width: 100%;
+          flex-shrink: 0;
+        }
+
+        .v2-header-img {
+          width: 100%;
+          height: auto;
+          display: block;
+        }
+
+        .v2-date-pill-text {
+          position: absolute;
+          left: calc(34.5% - ${datePositionX - 80}px);
+          width: 35.5%;
+          top: calc(79% + ${datePositionY - 80}px);
+          transform: translateY(-50%);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #FFFFFF;
+          font-family: 'MVMAthira-Bold', sans-serif;
+          font-size: 38px;
+          line-height: 1;
+          white-space: nowrap;
+          pointer-events: none;
+        }
+
+        .v2-date-pill-text span {
+          transform: translateY(-5px);
+          display: inline-block;
+        }
+
+        .v2-main {
+          display: flex;
+          flex-direction: column;
+          padding: 0 55px;
+        }
+
+        .v2-table {
+          position: relative;
+          width: 100%;
+        }
+
+        .v2-vline-left {
+          position: absolute;
+          left: 230px;
+          top: 0;
+          bottom: 0;
+          width: 1.5px;
+          background-color: rgba(53, 62, 74, 0.35);
+          z-index: 2;
+        }
+
+        .v2-vline-right {
+          position: absolute;
+          right: 295px;
+          top: 0;
+          bottom: 0;
+          width: 1.5px;
+          background-color: rgba(53, 62, 74, 0.35);
+          z-index: 2;
+        }
+
+        .v2-dept-group {
+          display: grid;
+          grid-template-columns: 230px 1fr;
+          width: 100%;
+          position: relative;
+        }
+
+        .v2-dept-alt {
+          background-color: rgba(255, 255, 255, 0.62);
+        }
+
+        .v2-dept-cell {
+          display: flex;
+          align-items: center;
+          justify-content: flex-start;
+        }
+
+        .v2-dept-text {
+          font-family: 'MVMSankara-Bold', 'MVMAthira-Bold', sans-serif;
+          color: #01A9B1;
+          line-height: 0.95;
+          word-break: keep-all;
+          overflow-wrap: break-word;
+          transform: translateY(-5px);
+          display: inline-block;
+        }
+
+        .v2-docs-col {
+          display: flex;
+          flex-direction: column;
+          width: 100%;
+        }
+
+        .v2-doc-row {
+          display: grid;
+          grid-template-columns: 1fr 295px;
+          align-items: center;
+          position: relative;
+        }
+
+        .v2-dot {
+          position: absolute;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background-color: #01A9B1;
+          z-index: 3;
+        }
+
+        .v2-dot-left {
+          left: -4.25px;
+        }
+
+        .v2-dot-right {
+          right: 290.75px;
+        }
+
+        .v2-doc-cell {
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+
+        .v2-doc-name {
+          color: #0D0E3C;
+          line-height: 1.0;
+          transform: translateY(-4px);
+        }
+
+        .v2-doc-qual {
+          font-family: 'Gilmer-Medium', sans-serif;
+          color: rgba(53, 62, 74, 0.72);
+          margin-top: 5px;
+          line-height: 1.05;
+          word-break: break-word;
+        }
+
+        .v2-time-cell {
+          display: flex;
+          align-items: center;
+          justify-content: flex-start;
+        }
+
+        .v2-time-text {
+          font-family: 'BaseNeueTrial-SemiBold', sans-serif;
+          color: #1e1e1e;
+          line-height: 1;
+          white-space: nowrap;
+        }
+
+        .v2-physio-card {
+          margin-top: 28px;
+          width: 100%;
+          background: rgba(255, 255, 255, 0.78);
+          border: 1.5px solid rgba(53, 62, 74, 0.45);
+          border-radius: 22px;
+          padding: 14px 18px 14px 36px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 20px;
+        }
+
+        .v2-physio-name {
+          font-family: 'MVMSankara-Bold', 'MVMAthira-Bold', sans-serif;
+          color: #01A9B1;
+          font-size: 42px;
+          line-height: 1.0;
+          transform: translateY(-5px);
+        }
+
+        .v2-physio-time {
+          background-color: #01A9B1;
+          color: #FFFFFF;
+          border-radius: 16px;
+          padding: 16px 32px;
+          font-family: 'BaseNeueTrial-SemiBold', sans-serif;
+          font-size: 33px;
+          line-height: 1;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+
+        .v2-footer-wrap {
+          padding: 0 55px;
+          flex-shrink: 0;
+        }
+
+        .v2-footer-img {
+          width: 100%;
+          height: auto;
+          display: block;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="v2-poster">
+        <div class="v2-header-wrap">
+          <img class="v2-header-img" src="${headerDataUrl}" alt="Header Banner" />
+          <div class="v2-date-pill-text">
+            <span>${mvmDate}</span>
+          </div>
+        </div>
+
+        <div class="v2-main">
+          <div class="v2-table">
+            <div class="v2-vline-left"></div>
+            <div class="v2-vline-right"></div>
+            ${rowsHtml}
+          </div>
+          ${physioHtml}
+        </div>
+
+        <div class="v2-footer-wrap">
+          <img class="v2-footer-img" src="${footerDataUrl}" alt="Footer Banner" />
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+}
+
+function generatePosterHtmlV1(
+  dateString: string,
+  items: any[],
+  headerBase64: string,
+  footerBase64: string,
+  fonts: PosterFonts,
   showPhysiotherapy?: boolean,
   datePositionX?: number,  // distance from LEFT edge (px, out of 1200)
   datePositionY?: number    // distance from TOP edge (px, out of 1600)

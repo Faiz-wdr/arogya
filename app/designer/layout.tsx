@@ -26,7 +26,9 @@ export default function DesignerLayout({ children }: { children: React.ReactNode
         router.push("/login");
       } else if (profile && profile.role !== "designer") {
         // Only designers are allowed in the designer portal
-        if (profile.role === "staff") {
+        if (profile.role === "superadmin") {
+          router.push("/superadmin");
+        } else if (profile.role === "staff") {
           router.push("/staff/schedule");
         } else {
           router.push("/login");

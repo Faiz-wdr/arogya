@@ -7,6 +7,7 @@ import { generatePosterHtml } from "@/lib/services/posterRenderer";
 let cachedFonts: any = null;
 let cachedHeaderBase64: string | null = null;
 let cachedFooterBase64: string | null = null;
+let cachedV2Assets: { headerBase64: string; footerBase64: string; backgroundBase64: string } | null = null;
 
 function getFonts() {
   if (cachedFonts) return cachedFonts;
@@ -28,28 +29,41 @@ function getFonts() {
     gilmerBold: loadFont("fonts/gilmer/Gilmer-Bold.otf"),
     gilmerMedium: loadFont("fonts/gilmer/Gilmer-Medium.otf"),
     goboldUplow: loadFont("fonts/gobold/Gobold-Uplow.otf"),
+    baseNeueSemiBold: loadFont("fonts/base-neue-trial/BaseNeueTrial-SemiBold.ttf"),
+    sankaraBold: loadFont("fonts/mvm-sankara/MVMSankara-Bold.ttf"),
+    sankaraNormal: loadFont("fonts/mvm-sankara/MVMSankara-Normal.ttf"),
   };
   return cachedFonts;
 }
 
+function loadPublicAssetBase64(filename: string): string {
+  const assetPath = path.join(process.cwd(), "public", filename);
+  if (!fs.existsSync(assetPath)) {
+    throw new Error(`Asset image not found at ${assetPath}`);
+  }
+  return fs.readFileSync(assetPath).toString("base64");
+}
+
 function getHeaderBase64() {
   if (cachedHeaderBase64) return cachedHeaderBase64;
-  const headerPath = path.join(process.cwd(), "public", "Header 2.png");
-  if (!fs.existsSync(headerPath)) {
-    throw new Error(`Header image not found at ${headerPath}`);
-  }
-  cachedHeaderBase64 = fs.readFileSync(headerPath).toString("base64");
+  cachedHeaderBase64 = loadPublicAssetBase64("Header 2.png");
   return cachedHeaderBase64;
 }
 
 function getFooterBase64() {
   if (cachedFooterBase64) return cachedFooterBase64;
-  const footerPath = path.join(process.cwd(), "public", "footer.png");
-  if (!fs.existsSync(footerPath)) {
-    throw new Error(`Footer image not found at ${footerPath}`);
-  }
-  cachedFooterBase64 = fs.readFileSync(footerPath).toString("base64");
+  cachedFooterBase64 = loadPublicAssetBase64("footer.png");
   return cachedFooterBase64;
+}
+
+function getV2Assets() {
+  if (cachedV2Assets) return cachedV2Assets;
+  cachedV2Assets = {
+    headerBase64: loadPublicAssetBase64("Header-V2.png"),
+    footerBase64: loadPublicAssetBase64("Footer-V2.png"),
+    backgroundBase64: loadPublicAssetBase64("Background-V2.png"),
+  };
+  return cachedV2Assets;
 }
 
 // Global browser instance reuse to eliminate 2-4s process launch on every poster request
@@ -115,7 +129,8 @@ async function getBrowser() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { dateString, items, showPhysiotherapy, datePositionX, datePositionY } = body;
+    const { dateString, items, showPhysiotherapy, datePositionX, datePositionY, posterLayout } = body;
+    const activeLayout: "v1" | "v2" = posterLayout === "v1" ? "v1" : "v2";
 
     if (!dateString || !items || !Array.isArray(items)) {
       return NextResponse.json(
@@ -126,12 +141,17 @@ export async function POST(request: Request) {
 
     // Load fonts and images from cache (instant on 2nd+ requests)
     let fonts;
-    let headerBase64: string;
-    let footerBase64: string;
+    let headerBase64 = "";
+    let footerBase64 = "";
+    let v2Assets: { headerBase64: string; footerBase64: string; backgroundBase64: string } | undefined;
     try {
       fonts = getFonts();
-      headerBase64 = getHeaderBase64();
-      footerBase64 = getFooterBase64();
+      if (activeLayout === "v1") {
+        headerBase64 = getHeaderBase64();
+        footerBase64 = getFooterBase64();
+      } else {
+        v2Assets = getV2Assets();
+      }
     } catch (err: any) {
       return NextResponse.json(
         { error: err.message || "Failed to load assets" },
@@ -146,7 +166,18 @@ export async function POST(request: Request) {
     const finalY = isNaN(parsedY) ? 80 : parsedY;
 
     // Generate HTML
-    const htmlContent = generatePosterHtml(dateString, items, headerBase64, footerBase64, fonts, showPhysiotherapy, finalX, finalY);
+    const htmlContent = generatePosterHtml(
+      dateString,
+      items,
+      headerBase64,
+      footerBase64,
+      fonts,
+      showPhysiotherapy,
+      finalX,
+      finalY,
+      activeLayout,
+      v2Assets
+    );
 
     // Reuse warmed browser instance
     const browser = await getBrowser();
@@ -154,13 +185,29 @@ export async function POST(request: Request) {
     let imageBuffer: any;
 
     try {
-      await page.setViewport({ width: 1200, height: 1600 });
+      await page.setViewport({ width: 1200, height: 100 });
       await page.setContent(htmlContent, { waitUntil: "domcontentloaded" });
 
-      // Wait for fonts to be ready
-      await page.evaluate(() => document.fonts.ready);
+      // Wait for fonts and images to be ready before measuring dynamic height
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const imgs = Array.from(document.images);
+        await Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((res) => {
+                  img.onload = res;
+                  img.onerror = res;
+                })
+          )
+        );
+      });
 
-      // Capture screenshot
+      const contentHeight = await page.evaluate(() => document.body.scrollHeight);
+      await page.setViewport({ width: 1200, height: Math.max(200, contentHeight) });
+
+      // Capture screenshot at exact dynamic content height
       imageBuffer = await page.screenshot({ type: "png", fullPage: true });
     } finally {
       await page.close().catch(() => {});
